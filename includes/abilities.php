@@ -23,7 +23,7 @@ add_action(
 );
 
 /** Registra una función con los valores comunes. */
-function pd_seo_registrar( $nombre, $label, $descripcion, $propiedades, $requeridos, $callback, $lectura ) {
+function pd_seo_registrar( $nombre, $label, $descripcion, $propiedades, $requeridos, $callback, $lectura, $idempotente = true ) {
 	$schema = array( 'type' => 'object', 'properties' => $propiedades ? $propiedades : new stdClass() );
 	if ( $requeridos ) {
 		$schema['required'] = $requeridos;
@@ -40,7 +40,7 @@ function pd_seo_registrar( $nombre, $label, $descripcion, $propiedades, $requeri
 			},
 			'permission_callback' => 'pd_seo_permiso',
 			'meta'                => array(
-				'annotations'  => array( 'readonly' => $lectura, 'destructive' => false, 'idempotent' => true ),
+				'annotations'  => array( 'readonly' => $lectura, 'destructive' => false, 'idempotent' => $idempotente ),
 				'show_in_rest' => true,
 				'mcp'          => array( 'public' => true ),
 			),

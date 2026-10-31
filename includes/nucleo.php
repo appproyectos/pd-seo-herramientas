@@ -67,6 +67,7 @@ function pd_seo_limpiar_cache( $id ) {
 	if ( $id ) {
 		delete_post_meta( $id, '_elementor_css' );
 		delete_post_meta( $id, '_elementor_element_cache' );
+		delete_post_meta( $id, '_elementor_page_assets' );
 		clean_post_cache( $id );
 	}
 	$global = $id && 'elementor_library' === get_post_type( $id );
@@ -203,4 +204,18 @@ function pd_seo_rank_math( $id ) {
 		$out[ $k ] = get_post_meta( $id, $k, true );
 	}
 	return $out;
+}
+
+/** Guarda con la API de documentos de Elementor (CSS, recursos, versión, ganchos); si no está disponible, guarda la meta directamente. */
+function pd_seo_elementor_guardar_documento( $id, $datos ) {
+	if ( class_exists( '\Elementor\Plugin' ) && isset( \Elementor\Plugin::$instance->documents ) ) {
+		$doc = \Elementor\Plugin::$instance->documents->get( $id, false );
+		if ( $doc ) {
+			return $doc->save( array( 'elements' => $datos ) )
+				? true
+				: new WP_Error( 'pd_seo_elementor', 'Elementor no ha permitido guardar el documento.' );
+		}
+	}
+	pd_seo_elementor_guardar( $id, $datos );
+	return true;
 }
