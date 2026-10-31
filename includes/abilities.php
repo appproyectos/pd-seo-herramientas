@@ -40,7 +40,7 @@ function pd_seo_registrar( $nombre, $label, $descripcion, $propiedades, $requeri
 			},
 			'permission_callback' => 'pd_seo_permiso',
 			'meta'                => array(
-				'annotations'  => array( 'readonly' => $lectura, 'destructive' => false, 'idempotent' => $idempotente ),
+				'annotations'  => array( 'readonly' => $lectura, 'destructive' => ! $lectura, 'idempotent' => $idempotente ),
 				'show_in_rest' => true,
 				'mcp'          => array( 'public' => true ),
 			),
@@ -73,11 +73,18 @@ add_action(
 			),
 			array(),
 			function ( $in ) {
-				$tipos = ! empty( $in['tipos'] ) ? array_map( 'sanitize_key', (array) $in['tipos'] ) : array_values( array_diff( get_post_types( array( 'public' => true ) ), array( 'attachment' ) ) );
+				$permitidos = pd_seo_tipos_permitidos();
+				$tipos      = ! empty( $in['tipos'] ) ? array_values( array_intersect( array_map( 'sanitize_key', (array) $in['tipos'] ), $permitidos ) ) : $permitidos;
+				if ( ! $tipos ) {
+					return new WP_Error( 'pd_seo_tipos', 'Tipos permitidos: ' . implode( ', ', $permitidos ) );
+				}
+				$estados_ok = array( 'publish', 'draft', 'private', 'pending', 'future' );
+				$estados    = ! empty( $in['estados'] ) ? array_values( array_intersect( array_map( 'sanitize_key', (array) $in['estados'] ), $estados_ok ) ) : array( 'publish', 'draft', 'private', 'pending' );
 				$q     = new WP_Query(
 					array(
 						'post_type'      => $tipos,
-						'post_status'    => ! empty( $in['estados'] ) ? array_map( 'sanitize_key', (array) $in['estados'] ) : array( 'publish', 'draft', 'private', 'pending' ),
+						'post_status'    => $estados ? $estados : array( 'publish' ),
+						'has_password'   => false,
 						's'              => isset( $in['buscar'] ) ? sanitize_text_field( $in['buscar'] ) : '',
 						'posts_per_page' => min( 200, max( 1, (int) ( isset( $in['por_pagina'] ) ? $in['por_pagina'] : 100 ) ) ),
 						'paged'          => max( 1, (int) ( isset( $in['pagina'] ) ? $in['pagina'] : 1 ) ),
@@ -326,6 +333,30 @@ add_action(
 		);
 
 		pd_seo_registrar(
+			'importar-imagenes',
+			'Importar a la biblioteca las imágenes externas de un artículo',
+			'Busca en el contenido de un artículo las imágenes alojadas en otros servidores, las descarga a la biblioteca (con nombre legible, alt, ancho y alto, y optimización de Imagify si está activa) y cambia las etiquetas del artículo. Por defecto simula y lista las imágenes. Importa «max» (2) por llamada: repite la llamada hasta que «quedan» sea 0. Si se deshace, las imágenes subidas se borran de la biblioteca. No revisa widgets de Elementor.' . $nota,
+			array(
+				'id'      => $id,
+				'alts'    => array( 'type' => 'object', 'description' => 'Texto alternativo por URL de imagen: { "https://…/foto.jpg": "texto" }. Si falta, se usa el alt de la etiqueta o el título del artículo.', 'additionalProperties' => array( 'type' => 'string' ) ),
+				'max'     => array( 'type' => 'integer', 'default' => 2, 'minimum' => 1, 'maximum' => 10 ),
+				'simular' => $simular,
+			),
+			array( 'id' ),
+			function ( $in ) {
+				$alts = array();
+				if ( ! empty( $in['alts'] ) && ( is_array( $in['alts'] ) || is_object( $in['alts'] ) ) ) {
+					foreach ( (array) $in['alts'] as $u => $t ) {
+						$alts[ html_entity_decode( trim( (string) $u ), ENT_QUOTES, 'UTF-8' ) ] = sanitize_text_field( (string) $t );
+					}
+				}
+				return pd_seo_op_importar_imagenes( (int) $in['id'], $alts, ! isset( $in['simular'] ) || $in['simular'], isset( $in['max'] ) ? (int) $in['max'] : 2 );
+			},
+			false,
+			false
+		);
+
+		pd_seo_registrar(
 			'estado',
 			'Cambiar estado de una página',
 			'Cambia el estado entre publicada, borrador, pendiente y privada. Nunca borra.' . $nota,
@@ -392,7 +423,7 @@ add_action(
 				'paquete'            => array( 'type' => 'string', 'description' => 'Por defecto, el primero.' ),
 				'indices'            => array( 'type' => 'array', 'items' => array( 'type' => 'integer' ) ),
 				'incluir_opcionales' => array( 'type' => 'boolean', 'default' => false ),
-				'max'                => array( 'type' => 'integer', 'default' => 10 ),
+				'max'                => array( 'type' => 'integer', 'default' => 3, 'description' => 'Máximo 10.' ),
 				'simular'            => $simular,
 			),
 			array( 'bloque' ),
@@ -407,7 +438,7 @@ add_action(
 					return new WP_Error( 'pd_seo_bloque', 'Bloques: ' . implode( ', ', array_keys( $pk['bloques'] ) ) );
 				}
 				$sim    = ! isset( $in['simular'] ) || $in['simular'];
-				$max    = max( 1, min( 40, (int) ( isset( $in['max'] ) ? $in['max'] : 10 ) ) );
+				$max    = max( 1, min( 10, (int) ( isset( $in['max'] ) ? $in['max'] : 3 ) ) );
 				$hechos = 0;
 				$out    = array();
 				$quedan = 0;
@@ -471,12 +502,15 @@ add_action(
 
 		pd_seo_registrar(
 			'pausa',
-			'Poner o quitar la pausa de seguridad',
-			'Con la pausa activa no se aplica ningún cambio. Se activa sola tras tres reversiones automáticas en una hora.',
-			array( 'activa' => array( 'type' => 'boolean' ), 'motivo' => array( 'type' => 'string' ) ),
-			array( 'activa' ),
+			'Poner la pausa de seguridad',
+			'Activa la pausa: con ella no se aplica ningún cambio. Se activa sola tras tres reversiones automáticas en una hora. Quitarla solo se puede desde el panel de WordPress (Herramientas > PD SEO).',
+			array( 'activa' => array( 'type' => 'boolean', 'default' => true ), 'motivo' => array( 'type' => 'string' ) ),
+			array(),
 			function ( $in ) {
-				pd_seo_poner_pausa( ! empty( $in['activa'] ), isset( $in['motivo'] ) ? $in['motivo'] : '' );
+				if ( isset( $in['activa'] ) && ! $in['activa'] ) {
+					return new WP_Error( 'pd_seo_pausa_panel', 'La pausa solo se quita desde el panel de WordPress (Herramientas > PD SEO), para que la decida una persona.' );
+				}
+				pd_seo_poner_pausa( true, isset( $in['motivo'] ) ? sanitize_text_field( $in['motivo'] ) : 'Puesta desde el MCP' );
 				return array( 'pausa' => pd_seo_en_pausa() );
 			},
 			false

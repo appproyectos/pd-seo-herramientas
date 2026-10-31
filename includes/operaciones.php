@@ -32,6 +32,14 @@ function pd_seo_op_editar_seo( $id, $campos, $simular = false, $linea_base = arr
 	}
 	if ( isset( $campos['canonica'] ) ) {
 		$nuevos['rank_math_canonical_url'] = esc_url_raw( $campos['canonica'] );
+		$can = $nuevos['rank_math_canonical_url'];
+		if ( '' !== $can && 0 === strpos( $can, '/' ) && 0 !== strpos( $can, '//' ) ) {
+			$can                               = home_url( $can );
+			$nuevos['rank_math_canonical_url'] = $can;
+		}
+		if ( '' !== $can && ! pd_seo_url_propia( $can ) ) {
+			return new WP_Error( 'pd_seo_canonica', 'La URL canónica apunta a otro dominio: eso cede el posicionamiento de esta página a otra web. No la pongo.' );
+		}
 	}
 	$actual = pd_seo_rank_math( $p->ID );
 	$dif    = array();
@@ -61,7 +69,7 @@ function pd_seo_op_editar_seo( $id, $campos, $simular = false, $linea_base = arr
 					if ( '' === $d['despues'] || array() === $d['despues'] ) {
 						delete_post_meta( $p->ID, $k );
 					} else {
-						update_post_meta( $p->ID, $k, $d['despues'] );
+						update_post_meta( $p->ID, $k, wp_slash( $d['despues'] ) );
 					}
 				}
 				return array( 'id' => $p->ID, 'diferencias' => $dif );
@@ -123,9 +131,14 @@ function pd_seo_op_alt( $imagenes, $solo_vacias = true, $simular = false, $url =
 			'detalle' => count( $cambios ) . ' imágenes: ' . implode( ', ', array_keys( $cambios ) ),
 			'objetos' => $objetos,
 			'urls'    => array( $url ),
-			'aplicar' => function () use ( $cambios ) {
+			'aplicar' => function () use ( $cambios, $url ) {
 				foreach ( $cambios as $id => $c ) {
-					update_post_meta( $id, '_wp_attachment_image_alt', $c['alt'] );
+					update_post_meta( $id, '_wp_attachment_image_alt', wp_slash( $c['alt'] ) );
+				}
+				// La página donde se ven sirve el texto nuevo al momento (si no, WP Rocket seguiría con el antiguo).
+				$pagina = $url ? url_to_postid( $url ) : 0;
+				if ( $pagina ) {
+					pd_seo_limpiar_cache( $pagina );
 				}
 				return array_values( $cambios );
 			},
@@ -180,6 +193,9 @@ function pd_seo_op_sustituir( $id, $buscar, $reemplazar, $campos = array(), $esp
 	}
 	$reemplazar = wp_kses_post( (string) $reemplazar );
 	$campos     = $campos ? (array) $campos : array( 'titulo', 'extracto', 'contenido', 'elementor' );
+	if ( in_array( 'elementor', $campos, true ) && ! $simular && function_exists( 'pd_seo_editando' ) && pd_seo_editando( $p->ID ) ) {
+		return new WP_Error( 'pd_seo_bloqueada', 'La página «' . $p->post_title . '» está abierta en el editor. Ciérrala antes de cambiarla desde aquí, o espera un par de minutos.' );
+	}
 
 	list( $cuentas, $nuevo, $datos_nuevos ) = pd_seo_preparar_sustitucion( $p, $buscar, $reemplazar, $campos );
 	$total = array_sum( $cuentas );
@@ -250,7 +266,16 @@ function pd_seo_buscar_posts( $buscar, $limite = 50 ) {
 			(int) $limite
 		)
 	);
-	return array_map( 'intval', $ids );
+	$tipos = pd_seo_tipos_permitidos();
+	return array_values(
+		array_filter(
+			array_map( 'intval', $ids ),
+			function ( $pid ) use ( $tipos ) {
+				$p = get_post( $pid );
+				return $p && in_array( $p->post_type, $tipos, true ) && '' === (string) $p->post_password;
+			}
+		)
+	);
 }
 
 /* -------------------------------------------------------------------------
@@ -331,7 +356,7 @@ function pd_seo_op_estado( $id, $estado ) {
 					return '';
 				}
 				$c = pd_seo_comprobar( get_permalink( $p->ID ) );
-				return 200 === (int) $c['codigo'] && ! $c['fatal'] ? '' : 'la página publicada no carga (' . $c['codigo'] . ')';
+				return 200 === (int) $c['codigo'] && 0 === (int) $c['fatal'] ? '' : 'la página publicada no carga o muestra un error (' . $c['codigo'] . ')';
 			},
 		)
 	);
@@ -401,7 +426,7 @@ function pd_seo_redir_buscar_origen( $origen ) {
 	$filas = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$t} WHERE sources LIKE %s AND status <> 'trashed'", '%' . $wpdb->esc_like( $o ) . '%' ), ARRAY_A );
 	$out   = array();
 	foreach ( $filas as $f ) {
-		foreach ( (array) maybe_unserialize( $f['sources'] ) as $s ) {
+		foreach ( (array) pd_seo_deserializar( $f['sources'] ) as $s ) {
 			if ( isset( $s['pattern'] ) && trim( $s['pattern'], '/' ) === $o ) {
 				$out[] = $f;
 				break;
@@ -446,7 +471,7 @@ function pd_seo_op_redir_crear( $origen, $destino, $codigo = 301, $simular = fal
 		return new WP_Error( 'pd_seo_origen_vivo', 'La dirección de origen carga una página (200). Redirigirla la ocultaría.' );
 	}
 	if ( $codigo < 400 ) {
-		$c_destino = pd_seo_comprobar( $destino, false );
+		$c_destino = pd_seo_url_propia( $destino ) ? pd_seo_comprobar( $destino, false ) : pd_seo_comprobar_externo( $destino );
 		if ( 200 !== (int) $c_destino['codigo'] ) {
 			return new WP_Error( 'pd_seo_destino', 'El destino no carga bien (código ' . $c_destino['codigo'] . ').' );
 		}
@@ -537,7 +562,7 @@ function pd_seo_op_redir_estado( $id, $estado, $origen_contiene = '', $simular =
 		return array( 'sin_cambios' => true, 'regla' => (int) $id, 'estado' => $estado );
 	}
 	if ( $simular ) {
-		return array( 'simulado' => true, 'regla' => (int) $id, 'origen' => maybe_unserialize( $f['sources'] ), 'destino' => $f['url_to'], 'antes' => $f['status'], 'despues' => $estado );
+		return array( 'simulado' => true, 'regla' => (int) $id, 'origen' => pd_seo_deserializar( $f['sources'] ), 'destino' => $f['url_to'], 'antes' => $f['status'], 'despues' => $estado );
 	}
 	return pd_seo_transaccion(
 		array(
@@ -560,6 +585,35 @@ function pd_seo_op_redir_estado( $id, $estado, $origen_contiene = '', $simular =
  * ---------------------------------------------------------------------- */
 
 /** ¿Bloquea toda la web a Google o a todos? */
+/** Escribe robots.txt de forma atómica (archivo temporal y renombrado). */
+function pd_seo_escribir_robots( $f, $contenido ) {
+	if ( ! is_writable( dirname( $f ) ) ) {
+		// Sin permiso en la carpeta no se puede usar un temporal: se escribe directamente.
+		return false !== file_put_contents( $f, $contenido ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+	}
+	$tmp = $f . '.pd-seo-tmp';
+	if ( false === file_put_contents( $tmp, $contenido ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
+		return false;
+	}
+	if ( ! rename( $tmp, $f ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
+		@unlink( $tmp ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		return false;
+	}
+	return true;
+}
+
+/** Deserializa sin crear objetos (los orígenes de Rank Math son arrays). */
+function pd_seo_deserializar( $s ) {
+	if ( is_array( $s ) ) {
+		return $s;
+	}
+	if ( ! is_string( $s ) || ! is_serialized( $s ) ) {
+		return $s;
+	}
+	$r = @unserialize( trim( $s ), array( 'allowed_classes' => false ) ); // phpcs:ignore
+	return false === $r ? array() : $r;
+}
+
 function pd_seo_robots_bloquea_todo( $txt ) {
 	$grupo   = array();
 	$nuevo   = true;
@@ -578,7 +632,13 @@ function pd_seo_robots_bloquea_todo( $txt ) {
 			continue;
 		}
 		$nuevo = false;
-		if ( preg_match( '#^disallow:\s*/\s*$#i', $l ) && array_intersect( $grupo, array( '*', 'googlebot', 'bingbot' ) ) ) {
+		$bots = array_filter(
+			$grupo,
+			function ( $g ) {
+				return '*' === $g || 0 === strpos( $g, 'googlebot' ) || 0 === strpos( $g, 'bingbot' ) || 0 === strpos( $g, 'adsbot-google' );
+			}
+		);
+		if ( preg_match( '#^disallow:\s*/\**\$?\s*$#i', $l ) && $bots ) {
 			return true;
 		}
 	}
@@ -610,6 +670,9 @@ function pd_seo_op_robots( $contenido, $simular = true, $forzar = false ) {
 			'nuevas'          => array_values( array_diff( $b, $a ) ),
 		);
 	}
+	if ( is_multisite() && ! is_super_admin() ) {
+		return new WP_Error( 'pd_seo_robots_red', 'En una red de sitios el robots.txt es común a todos: solo lo cambia el superadministrador.' );
+	}
 	if ( ( file_exists( $f ) && ! is_writable( $f ) ) || ( ! file_exists( $f ) && ! is_writable( ABSPATH ) ) ) {
 		return new WP_Error( 'pd_seo_robots_permisos', 'No hay permiso para escribir robots.txt.' );
 	}
@@ -621,7 +684,7 @@ function pd_seo_op_robots( $contenido, $simular = true, $forzar = false ) {
 			'objetos'   => array( array( 'tipo' => 'robots', 'id' => 0 ) ),
 			'urls'      => array( $url ),
 			'aplicar'   => function () use ( $f, $contenido ) {
-				return false === file_put_contents( $f, rtrim( $contenido ) . "\n" ) ? new WP_Error( 'pd_seo_robots', 'No se ha podido escribir el archivo.' ) : true;
+				return pd_seo_escribir_robots( $f, rtrim( $contenido ) . "\n" ) ? true : new WP_Error( 'pd_seo_robots', 'No se ha podido escribir el archivo.' );
 			},
 			'verificar' => function () use ( $url, $contenido ) {
 				$c = pd_seo_comprobar( $url, false );

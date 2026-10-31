@@ -65,6 +65,10 @@ function pd_seo_avisar( $asunto, $texto ) {
  */
 function pd_seo_comprobar( $url, $con_param = true ) {
 	static $ultima = 0;
+	// Solo se piden páginas de la propia web (nunca direcciones externas ni internas del servidor).
+	if ( ! pd_seo_url_propia( $url ) ) {
+		return array( 'url' => $url, 'codigo' => 0, 'bytes' => 0, 'fatal' => 0, 'error' => 'dirección externa: no se comprueba', 'destino' => '', 'externa' => true );
+	}
 	// Peticiones de una en una y con pausa, para no disparar el cortafuegos del servidor.
 	$espera = 0.4 - ( microtime( true ) - $ultima );
 	if ( $espera > 0 ) {
@@ -82,6 +86,22 @@ function pd_seo_comprobar( $url, $con_param = true ) {
 		)
 	);
 	$ultima = microtime( true );
+	// Si se agota el tiempo (servidor ocupado regenerando cachés), se espera y se reintenta una vez.
+	$inicio = isset( $GLOBALS['pd_seo_inicio'] ) ? (float) $GLOBALS['pd_seo_inicio'] : microtime( true );
+	if ( is_wp_error( $r ) && false !== stripos( $r->get_error_message(), 'timed out' ) && ( microtime( true ) - $inicio ) + 50 < 90 ) {
+		sleep( 10 );
+		$r      = wp_remote_get(
+			$pedir,
+			array(
+				'timeout'     => 40,
+				'redirection' => 0,
+				'sslverify'   => false,
+				'user-agent'  => 'PD-SEO-Comprobacion/' . PD_SEO_VER . '; ' . home_url( '/' ),
+				'headers'     => array( 'Cache-Control' => 'no-cache' ),
+			)
+		);
+		$ultima = microtime( true );
+	}
 	if ( is_wp_error( $r ) ) {
 		return array( 'url' => $url, 'codigo' => 0, 'bytes' => 0, 'fatal' => false, 'error' => $r->get_error_message(), 'destino' => '' );
 	}
@@ -97,15 +117,43 @@ function pd_seo_comprobar( $url, $con_param = true ) {
 	);
 }
 
-/** ¿El HTML muestra un error de PHP o de WordPress? */
+/**
+ * Comprueba un destino externo (p. ej. de una redirección) sin exponer nada:
+ * wp_safe_remote_head rechaza direcciones internas del servidor y solo se devuelve el código.
+ */
+function pd_seo_comprobar_externo( $url ) {
+	$r      = wp_safe_remote_head( $url, array( 'timeout' => 15, 'redirection' => 3 ) );
+	$codigo = is_wp_error( $r ) ? 0 : (int) wp_remote_retrieve_response_code( $r );
+	if ( in_array( $codigo, array( 0, 403, 405, 501 ), true ) ) {
+		// Algunas webs no aceptan HEAD: se prueba con GET leyendo solo el principio.
+		$r      = wp_safe_remote_get( $url, array( 'timeout' => 15, 'redirection' => 3, 'limit_response_size' => 2048 ) );
+		$codigo = is_wp_error( $r ) ? 0 : (int) wp_remote_retrieve_response_code( $r );
+	}
+	return array( 'codigo' => $codigo );
+}
+
+/** ¿La dirección es de esta misma web? */
+function pd_seo_url_propia( $url ) {
+	$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
+	$casa = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
+	if ( wp_parse_url( $url, PHP_URL_PORT ) !== wp_parse_url( home_url(), PHP_URL_PORT ) ) {
+		return false;
+	}
+	return '' !== $host && preg_replace( '/^www\./', '', $host ) === preg_replace( '/^www\./', '', $casa );
+}
+
+/**
+ * Cuántas marcas de error de PHP o de WordPress muestra el HTML.
+ * Se cuentan (no basta con que aparezcan) para comparar antes y después: así un comentario
+ * que contenga «Fatal error» no se confunde con un fallo nuevo.
+ */
 function pd_seo_tiene_error( $html ) {
 	$marcas = array( 'There has been a critical error', 'Ha habido un error crítico', 'Error establishing a database connection', 'Error al establecer una conexión con la base de datos', '<b>Fatal error</b>', 'Fatal error: ', '<b>Parse error</b>', 'Parse error: syntax error', 'Uncaught Error', 'Uncaught Exception' );
+	$n      = 0;
 	foreach ( $marcas as $m ) {
-		if ( false !== stripos( $html, $m ) ) {
-			return true;
-		}
+		$n += substr_count( strtolower( $html ), strtolower( $m ) );
 	}
-	return false;
+	return $n;
 }
 
 /** Resumen sin el cuerpo, para guardar y devolver. */
@@ -116,7 +164,7 @@ function pd_seo_resumen( $c ) {
 
 /** ¿Está bien la página? */
 function pd_seo_ok( $c ) {
-	return empty( $c['error'] ) && empty( $c['fatal'] ) && $c['codigo'] >= 200 && $c['codigo'] < 400;
+	return empty( $c['error'] ) && $c['codigo'] >= 200 && $c['codigo'] < 400;
 }
 
 /**
@@ -130,7 +178,10 @@ function pd_seo_empeora( $antes, $despues ) {
 	if ( ! empty( $despues['error'] ) ) {
 		return 'no responde (' . $despues['error'] . ')';
 	}
-	if ( ! empty( $despues['fatal'] ) ) {
+	// En el historial de la 1.0.3 «fatal» era sí/no: si ya había errores antes, no se puede comparar el recuento.
+	$antes_fatal = isset( $antes['fatal'] ) ? $antes['fatal'] : 0;
+	$antes_fatal = is_bool( $antes_fatal ) ? ( $antes_fatal ? PHP_INT_MAX : 0 ) : (int) $antes_fatal;
+	if ( (int) $despues['fatal'] > $antes_fatal ) {
 		return 'muestra un error de PHP o de WordPress';
 	}
 	if ( $despues['codigo'] >= 500 ) {
@@ -158,7 +209,7 @@ function pd_seo_foto_objeto( $o ) {
 			if ( ! $p ) {
 				return null;
 			}
-			return array(
+			$foto = array(
 				'post_title'   => $p->post_title,
 				'post_content' => $p->post_content,
 				'post_excerpt' => $p->post_excerpt,
@@ -167,15 +218,42 @@ function pd_seo_foto_objeto( $o ) {
 				'categorias'   => 'post' === $p->post_type ? wp_get_post_categories( $id ) : null,
 				'rank_math'    => pd_seo_rank_math( $id ),
 			);
+			// El schema propio solo se incluye si existe: así las huellas de copias antiguas siguen valiendo.
+			$sch = get_post_meta( $id, PD_SEO_SCHEMA_META, true );
+			if ( is_array( $sch ) && $sch ) {
+				$foto['pd_schema'] = $sch;
+			}
+			return $foto;
 		case 'adjunto':
 			return array( 'alt' => (string) get_post_meta( $id, '_wp_attachment_image_alt', true ) );
+		case 'adjunto-nuevo':
+			return null; // No existía antes del cambio: deshacer es borrarlo.
 		case 'redireccion':
-			return $id ? pd_seo_redir_fila( $id ) : null;
+			$fila = $id ? pd_seo_redir_fila( $id ) : null;
+			if ( is_array( $fila ) ) {
+				// Rank Math cambia estas columnas en cada visita: no forman parte del cambio.
+				unset( $fila['hits'], $fila['last_accessed'] );
+			}
+			return $fila;
 		case 'robots':
 			$f = ABSPATH . 'robots.txt';
 			return array( 'existe' => file_exists( $f ), 'contenido' => file_exists( $f ) ? (string) file_get_contents( $f ) : '' );
 	}
 	return null;
+}
+
+/**
+ * ¿Ha cambiado el objeto desde la copia? Las copias de redirecciones anteriores a la 1.0.4
+ * incluían las visitas (hits) en la huella y no se pueden comparar: no se tienen en cuenta.
+ */
+function pd_seo_huella_distinta( $copia, $i, $o ) {
+	if ( ! isset( $copia['huellas'][ $i ] ) ) {
+		return false;
+	}
+	if ( 'redireccion' === $o['tipo'] && empty( $copia['v'] ) ) {
+		return false;
+	}
+	return pd_seo_huella( $o ) !== $copia['huellas'][ $i ];
 }
 
 /** Huella del estado de un objeto para saber si alguien lo ha cambiado después. */
@@ -205,7 +283,7 @@ function pd_seo_restaurar_objeto( $o, $foto ) {
 					)
 				)
 			);
-			kses_init_filters();
+			kses_init(); // Vuelve a poner los filtros solo si el usuario no tiene unfiltered_html.
 			if ( '' === $foto['elementor'] ) {
 				delete_post_meta( $id, '_elementor_data' );
 			} elseif ( (string) get_post_meta( $id, '_elementor_data', true ) !== $foto['elementor'] ) {
@@ -214,11 +292,16 @@ function pd_seo_restaurar_objeto( $o, $foto ) {
 			if ( is_array( $foto['categorias'] ) ) {
 				wp_set_post_categories( $id, $foto['categorias'], false );
 			}
+			if ( isset( $foto['pd_schema'] ) ) {
+				update_post_meta( $id, PD_SEO_SCHEMA_META, wp_slash( $foto['pd_schema'] ) );
+			} else {
+				delete_post_meta( $id, PD_SEO_SCHEMA_META );
+			}
 			foreach ( (array) $foto['rank_math'] as $k => $v ) {
 				if ( '' === $v || null === $v || array() === $v ) {
 					delete_post_meta( $id, $k );
 				} else {
-					update_post_meta( $id, $k, $v );
+					update_post_meta( $id, $k, wp_slash( $v ) );
 				}
 			}
 			pd_seo_limpiar_cache( $id );
@@ -227,8 +310,23 @@ function pd_seo_restaurar_objeto( $o, $foto ) {
 			if ( '' === $foto['alt'] ) {
 				delete_post_meta( $id, '_wp_attachment_image_alt' );
 			} else {
-				update_post_meta( $id, '_wp_attachment_image_alt', $foto['alt'] );
+				update_post_meta( $id, '_wp_attachment_image_alt', wp_slash( $foto['alt'] ) );
 			}
+			return;
+		case 'adjunto-nuevo':
+			// Imagen subida por el cambio que se deshace: se quita de la biblioteca con sus archivos,
+			// salvo que mientras tanto se haya usado en otra entrada o como imagen destacada.
+			if ( ! $id || 'attachment' !== get_post_type( $id ) ) {
+				return;
+			}
+			$url_adj = (string) wp_get_attachment_url( $id );
+			$padre   = (int) get_post_field( 'post_parent', $id );
+			$usos    = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE ID <> %d AND post_type NOT IN ('attachment','revision') AND post_status NOT IN ('trash','auto-draft') AND post_parent <> %d AND (post_content LIKE %s OR post_content LIKE %s)", $padre, $padre, '%' . $wpdb->esc_like( $url_adj ) . '%', '%wp-image-' . $id . '%' ) );
+			$usos   += (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key = '_thumbnail_id' AND meta_value = %s", (string) $id ) );
+			if ( $usos ) {
+				return;
+			}
+			wp_delete_attachment( $id, true );
 			return;
 		case 'redireccion':
 			$tabla = pd_seo_redir_tabla();
@@ -247,7 +345,7 @@ function pd_seo_restaurar_objeto( $o, $foto ) {
 		case 'robots':
 			$f = ABSPATH . 'robots.txt';
 			if ( $foto['existe'] ) {
-				file_put_contents( $f, $foto['contenido'] );
+				pd_seo_escribir_robots( $f, $foto['contenido'] );
 			} elseif ( file_exists( $f ) ) {
 				unlink( $f );
 			}
@@ -280,7 +378,11 @@ function pd_seo_guardia_fatal() {
 				return;
 			}
 			pd_seo_restaurar_tx( $tx );
-			pd_seo_apuntar( $tx, 'revertido-auto', 'Error fatal durante el cambio: ' . $e['message'] );
+			if ( ! empty( $tx->n ) ) {
+				pd_seo_estado( $tx->n, 'revertido-auto', 'Error fatal durante el cambio: ' . $e['message'] );
+			} else {
+				pd_seo_apuntar( $tx, 'revertido-auto', 'Error fatal durante el cambio: ' . $e['message'] );
+			}
 			pd_seo_contar_fallo();
 		}
 	);
@@ -323,12 +425,27 @@ function pd_seo_transaccion( $args ) {
 		return new WP_Error( 'pd_seo_pausa', 'Las herramientas están en pausa de seguridad: ' . $pausa['motivo'] );
 	}
 
+	// Que el proceso no se corte si el cliente se cansa de esperar.
+	ignore_user_abort( true );
+	if ( function_exists( 'set_time_limit' ) ) {
+		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+	}
+	$GLOBALS['pd_seo_inicio'] = microtime( true );
+
+	// Un solo cambio a la vez sobre lo mismo (p. ej. si el cliente repite la llamada mientras la primera sigue viva).
+	$mios = array_map( function ( $o ) { return $o['tipo'] . ':' . (int) $o['id']; }, (array) $args['objetos'] );
+	foreach ( pd_seo_log() as $x ) {
+		if ( 'en-curso' === $x['estado'] && (int) $x['momento'] > time() - 15 * MINUTE_IN_SECONDS && array_intersect( (array) $x['objetos'], $mios ) ) {
+			return new WP_Error( 'pd_seo_en_curso', 'Hay un cambio en curso sobre esta página (nº ' . (int) $x['n'] . '); espera unos minutos.' );
+		}
+	}
+
 	$inicio = home_url( '/' );
 	$urls   = $args['urls'];
 	if ( $args['comprobar_inicio'] ) {
 		array_unshift( $urls, $inicio );
 	}
-	$urls = array_values( array_unique( array_filter( $urls ) ) );
+	$urls = array_values( array_unique( array_filter( $urls, 'pd_seo_url_propia' ) ) );
 
 	// 1. Línea base.
 	$antes = array();
@@ -348,9 +465,17 @@ function pd_seo_transaccion( $args ) {
 	$tx->fotos    = array();
 	$tx->urls     = $urls;
 	$tx->antes    = $antes;
+	// Páginas que, por el propio cambio, dejan de cargar (p. ej. al pasar a borrador): el vigilante no las revisa.
+	$tx->sin_revisar = array_values( array_intersect( $urls, (array) $args['no_comprobar_despues'] ) );
 	foreach ( $tx->objetos as $i => $o ) {
 		$tx->fotos[ $i ] = pd_seo_foto_objeto( $o );
 	}
+
+	$tx->cuerpos  = array();
+
+	// Se apunta ANTES de cambiar nada: si el servidor corta el proceso, queda copia y rastro.
+	$tx->n = pd_seo_apuntar( $tx, 'en-curso', 'Cambio en curso' );
+	wp_schedule_single_event( time() + 10 * MINUTE_IN_SECONDS, 'pd_seo_vigilar', array( $tx->n, 'rescate' ) );
 
 	// 3. Cambio protegido.
 	$GLOBALS['pd_seo_tx'] = $tx;
@@ -363,8 +488,12 @@ function pd_seo_transaccion( $args ) {
 	if ( is_wp_error( $r ) ) {
 		pd_seo_restaurar_tx( $tx );
 		$GLOBALS['pd_seo_tx'] = null;
+		pd_seo_estado( $tx->n, 'no-aplicado', $r->get_error_message() );
 		return $r;
 	}
+
+	// Si aplicar ha añadido objetos (p. ej. una redirección nueva), se guardan en la copia y el historial.
+	pd_seo_copia_objetos( $tx );
 
 	// 4. Cachés.
 	foreach ( $tx->objetos as $o ) {
@@ -373,14 +502,17 @@ function pd_seo_transaccion( $args ) {
 		}
 	}
 
-	// 5. Comprobación posterior.
+	// 5. Comprobación posterior (con su propio margen de tiempo para reintentar si el servidor tarda).
+	$GLOBALS['pd_seo_inicio'] = microtime( true );
 	$despues = array();
 	$fallos  = array();
 	foreach ( $urls as $u ) {
 		if ( in_array( $u, (array) $args['no_comprobar_despues'], true ) ) {
 			continue;
 		}
-		$despues[ $u ] = pd_seo_resumen( pd_seo_comprobar( $u ) );
+		$c             = pd_seo_comprobar( $u );
+		$tx->cuerpos[ $u ] = isset( $c['cuerpo'] ) ? $c['cuerpo'] : '';
+		$despues[ $u ] = pd_seo_resumen( $c );
 		$m             = pd_seo_empeora( $antes[ $u ], $despues[ $u ] );
 		if ( $m ) {
 			$fallos[] = $u . ' ' . $m;
@@ -402,7 +534,8 @@ function pd_seo_transaccion( $args ) {
 	if ( $fallos ) {
 		pd_seo_restaurar_tx( $tx );
 		$motivo = implode( ' | ', $fallos );
-		$n      = pd_seo_apuntar( $tx, 'revertido-auto', $motivo );
+		$n      = $tx->n;
+		pd_seo_estado( $n, 'revertido-auto', $motivo );
 		pd_seo_contar_fallo();
 		$tras = array();
 		foreach ( $urls as $u ) {
@@ -412,7 +545,12 @@ function pd_seo_transaccion( $args ) {
 	}
 
 	// 6b. Todo bien: se apunta y se programan las revisiones.
-	$n = pd_seo_apuntar( $tx, 'aplicado', '' );
+	$n = $tx->n;
+	pd_seo_estado( $n, 'aplicado', '', true );
+	$rescate = wp_next_scheduled( 'pd_seo_vigilar', array( $n, 'rescate' ) );
+	if ( $rescate ) {
+		wp_unschedule_event( $rescate, 'pd_seo_vigilar', array( $n, 'rescate' ) );
+	}
 	wp_schedule_single_event( time() + 5 * MINUTE_IN_SECONDS, 'pd_seo_vigilar', array( $n, 1 ) );
 	wp_schedule_single_event( time() + HOUR_IN_SECONDS, 'pd_seo_vigilar', array( $n, 2 ) );
 	return array( 'ok' => true, 'cambio' => $n, 'resultado' => $r, 'comprobacion' => $despues );
@@ -423,19 +561,70 @@ function pd_seo_transaccion( $args ) {
  * ---------------------------------------------------------------------- */
 
 function pd_seo_log() {
+	if ( ! empty( $GLOBALS['pd_seo_cerrojo'] ) ) {
+		wp_cache_delete( PD_SEO_LOG, 'options' );
+	}
 	$l = get_option( PD_SEO_LOG, array() );
 	return is_array( $l ) ? $l : array();
 }
 
 /** Apunta un cambio con su copia. Devuelve su número. */
+/**
+ * Cerrojo exclusivo para escribir el historial: GET_LOCK de MySQL (lo libera el propio
+ * servidor si el proceso muere). Mientras se tiene, el historial se lee siempre de la base de datos.
+ */
+function pd_seo_cerrar() {
+	global $wpdb;
+	$nombre = 'pd_seo_' . $wpdb->prefix;
+	$ok     = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 10)', $nombre ) ); // phpcs:ignore WordPress.DB
+	$GLOBALS['pd_seo_cerrojo'] = 1 === $ok;
+	wp_cache_delete( PD_SEO_LOG, 'options' );
+	wp_cache_delete( 'pd_seo_ultimo_n', 'options' );
+	wp_cache_delete( 'notoptions', 'options' );
+	return $GLOBALS['pd_seo_cerrojo'];
+}
+
+function pd_seo_abrir() {
+	global $wpdb;
+	if ( ! empty( $GLOBALS['pd_seo_cerrojo'] ) ) {
+		$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', 'pd_seo_' . $wpdb->prefix ) ); // phpcs:ignore WordPress.DB
+		$GLOBALS['pd_seo_cerrojo'] = false;
+	}
+}
+
+/** Guarda en la copia y en el historial los objetos de la transacción (pueden crecer al aplicar). */
+function pd_seo_copia_objetos( $tx ) {
+	if ( empty( $tx->n ) ) {
+		return;
+	}
+	pd_seo_cerrar();
+	$copia = get_option( 'pd_seo_copia_' . (int) $tx->n );
+	if ( is_array( $copia ) && count( $copia['objetos'] ) !== count( $tx->objetos ) ) {
+		$copia['objetos'] = $tx->objetos;
+		$copia['fotos']   = $tx->fotos;
+		update_option( 'pd_seo_copia_' . (int) $tx->n, $copia, false );
+		$log = pd_seo_log();
+		foreach ( $log as &$e ) {
+			if ( (int) $e['n'] === (int) $tx->n ) {
+				$e['objetos'] = array_map( function ( $o ) { return $o['tipo'] . ':' . (int) $o['id']; }, $tx->objetos );
+			}
+		}
+		unset( $e );
+		update_option( PD_SEO_LOG, $log, false );
+	}
+	pd_seo_abrir();
+}
+
 function pd_seo_apuntar( $tx, $estado, $motivo ) {
+	pd_seo_cerrar();
 	$log = pd_seo_log();
-	$n   = $log ? (int) max( array_column( $log, 'n' ) ) + 1 : 1;
+	$n   = max( (int) get_option( 'pd_seo_ultimo_n', 0 ), $log ? (int) max( array_column( $log, 'n' ) ) : 0 ) + 1;
+	update_option( 'pd_seo_ultimo_n', $n, false );
 	$huellas = array();
 	foreach ( $tx->objetos as $i => $o ) {
 		$huellas[ $i ] = pd_seo_huella( $o );
 	}
-	update_option( 'pd_seo_copia_' . $n, array( 'objetos' => $tx->objetos, 'fotos' => $tx->fotos, 'huellas' => $huellas ), false );
+	update_option( 'pd_seo_copia_' . $n, array( 'objetos' => $tx->objetos, 'fotos' => $tx->fotos, 'huellas' => $huellas, 'v' => 2 ), false );
 	$usuario = wp_get_current_user();
 	$log[]   = array(
 		'n'       => $n,
@@ -447,6 +636,7 @@ function pd_seo_apuntar( $tx, $estado, $motivo ) {
 		'objetos' => array_map( function ( $o ) { return $o['tipo'] . ':' . (int) $o['id']; }, $tx->objetos ),
 		'urls'    => $tx->urls,
 		'antes'   => $tx->antes,
+		'sin_revisar' => ! empty( $tx->sin_revisar ) ? $tx->sin_revisar : array(),
 		'estado'  => $estado,
 		'motivo'  => $motivo,
 	);
@@ -456,7 +646,16 @@ function pd_seo_apuntar( $tx, $estado, $motivo ) {
 			delete_option( 'pd_seo_copia_' . $s['n'] );
 		}
 	}
+	// Las copias de cambios ya deshechos o no aplicados con más de 30 días no sirven: se borran (el historial se queda).
+	foreach ( $log as &$x ) {
+		if ( ! in_array( $x['estado'], array( 'aplicado', 'en-curso' ), true ) && (int) $x['momento'] < time() - 30 * DAY_IN_SECONDS && empty( $x['sin_copia'] ) ) {
+			delete_option( 'pd_seo_copia_' . (int) $x['n'] );
+			$x['sin_copia'] = true;
+		}
+	}
+	unset( $x );
 	update_option( PD_SEO_LOG, $log, false );
+	pd_seo_abrir();
 	return $n;
 }
 
@@ -470,6 +669,7 @@ function pd_seo_entrada( $n ) {
 }
 
 function pd_seo_marcar( $n, $estado, $motivo ) {
+	pd_seo_cerrar();
 	$log = pd_seo_log();
 	foreach ( $log as &$e ) {
 		if ( (int) $e['n'] === (int) $n ) {
@@ -480,6 +680,79 @@ function pd_seo_marcar( $n, $estado, $motivo ) {
 	}
 	unset( $e );
 	update_option( PD_SEO_LOG, $log, false );
+	pd_seo_abrir();
+}
+
+/**
+ * Cambia el estado de una entrada sin tocar la fecha de reversión.
+ * Con $huellas recalcula las huellas de la copia (estado tras el cambio),
+ * que sirven para saber si alguien lo editó después.
+ */
+function pd_seo_estado( $n, $estado, $motivo, $huellas = false ) {
+	if ( $huellas ) {
+		$copia = get_option( 'pd_seo_copia_' . (int) $n );
+		if ( is_array( $copia ) ) {
+			$copia['huellas'] = array();
+			foreach ( $copia['objetos'] as $i => $o ) {
+				$copia['huellas'][ $i ] = pd_seo_huella( $o );
+			}
+			update_option( 'pd_seo_copia_' . (int) $n, $copia, false );
+		}
+	}
+	pd_seo_cerrar();
+	$log = pd_seo_log();
+	foreach ( $log as &$e ) {
+		if ( (int) $e['n'] === (int) $n ) {
+			$e['estado'] = $estado;
+			$e['motivo'] = $motivo;
+			if ( 'aplicado' !== $estado && 'en-curso' !== $estado ) {
+				$e['revertido_en'] = current_time( 'mysql' );
+			}
+		}
+	}
+	unset( $e );
+	update_option( PD_SEO_LOG, $log, false );
+	pd_seo_abrir();
+}
+
+/**
+ * Para deshacer $e hay que deshacer antes los cambios posteriores sobre lo mismo (en cadena).
+ * Devuelve '' si se puede, o el motivo si algún objeto se ha editado a mano después del último
+ * cambio que lo tocó (comparando con la huella de ese último cambio).
+ */
+function pd_seo_cadena_editada( $e ) {
+	$log    = pd_seo_log();
+	$cadena = array( (int) $e['n'] => $e );
+	$objs   = (array) $e['objetos'];
+	do {
+		$crece = false;
+		foreach ( $log as $x ) {
+			if ( (int) $x['n'] > (int) $e['n'] && 'aplicado' === $x['estado'] && ! isset( $cadena[ (int) $x['n'] ] ) && array_intersect( (array) $x['objetos'], $objs ) ) {
+				$cadena[ (int) $x['n'] ] = $x;
+				$objs                    = array_values( array_unique( array_merge( $objs, (array) $x['objetos'] ) ) );
+				$crece                   = true;
+			}
+		}
+	} while ( $crece );
+	krsort( $cadena );
+	$vistos = array();
+	foreach ( $cadena as $num => $x ) {
+		$copia = get_option( 'pd_seo_copia_' . (int) $num );
+		if ( ! is_array( $copia ) ) {
+			return sprintf( 'No se encuentra la copia del cambio %d, que habría que deshacer antes.', (int) $num );
+		}
+		foreach ( $copia['objetos'] as $i => $o ) {
+			$clave = $o['tipo'] . ':' . (int) $o['id'];
+			if ( isset( $vistos[ $clave ] ) ) {
+				continue; // Solo cuenta el cambio más reciente sobre cada objeto.
+			}
+			$vistos[ $clave ] = true;
+			if ( pd_seo_huella_distinta( $copia, $i, $o ) ) {
+				return sprintf( 'El objeto %s se ha modificado después del cambio %d (a mano o con otra herramienta). No deshago nada para no perder esa edición.', $clave, (int) $num );
+			}
+		}
+	}
+	return '';
 }
 
 /**
@@ -501,6 +774,14 @@ function pd_seo_revertir( $n, $estado, $motivo, $forzar = false ) {
 	}
 	$deshechos = array();
 
+	// Antes de deshacer nada en cadena, se comprueba que nadie haya editado a mano lo que se va a tocar.
+	if ( ! $forzar ) {
+		$ed = pd_seo_cadena_editada( $e );
+		if ( $ed ) {
+			return new WP_Error( 'pd_seo_editado', $ed );
+		}
+	}
+
 	// Cambios posteriores sobre lo mismo, del más reciente al más antiguo.
 	$posteriores = array_filter(
 		pd_seo_log(),
@@ -520,7 +801,7 @@ function pd_seo_revertir( $n, $estado, $motivo, $forzar = false ) {
 	// ¿Alguien lo ha editado después a mano?
 	if ( ! $forzar ) {
 		foreach ( $copia['objetos'] as $i => $o ) {
-			if ( isset( $copia['huellas'][ $i ] ) && pd_seo_huella( $o ) !== $copia['huellas'][ $i ] ) {
+			if ( pd_seo_huella_distinta( $copia, $i, $o ) ) {
 				return new WP_Error( 'pd_seo_editado', sprintf( 'El objeto %s se ha modificado después del cambio %d (a mano o con otra herramienta). No lo deshago para no perder esa edición.', $o['tipo'] . ':' . (int) $o['id'], (int) $n ) );
 			}
 		}
@@ -542,12 +823,15 @@ function pd_seo_revertir( $n, $estado, $motivo, $forzar = false ) {
 add_action( 'pd_seo_vigilar', 'pd_seo_vigilar', 10, 2 );
 function pd_seo_vigilar( $n, $vuelta = 1 ) {
 	$e = pd_seo_entrada( $n );
+	if ( $e && 'en-curso' === $e['estado'] ) {
+		return pd_seo_rescatar( $e );
+	}
 	if ( ! $e || 'aplicado' !== $e['estado'] ) {
 		return array( 'cambio' => (int) $n, 'estado' => $e ? $e['estado'] : 'no existe' );
 	}
 	$fallan = array();
 	foreach ( (array) $e['urls'] as $u ) {
-		if ( ! isset( $e['antes'][ $u ] ) ) {
+		if ( ! isset( $e['antes'][ $u ] ) || ! pd_seo_url_propia( $u ) || in_array( $u, (array) ( isset( $e['sin_revisar'] ) ? $e['sin_revisar'] : array() ), true ) ) {
 			continue;
 		}
 		$m = pd_seo_empeora( $e['antes'][ $u ], pd_seo_comprobar( $u ) );
@@ -573,6 +857,10 @@ function pd_seo_vigilar( $n, $vuelta = 1 ) {
 	}
 	$motivo = implode( ' | ', $motivo );
 	$r      = pd_seo_revertir( $n, 'revertido-vigilante', $motivo );
+	if ( is_wp_error( $r ) && 'pd_seo_no_aplicado' === $r->get_error_code() ) {
+		// Otro proceso (otra revisión que coincidió) ya lo ha deshecho.
+		return array( 'cambio' => (int) $n, 'estado' => 'ya-deshecho' );
+	}
 	if ( is_wp_error( $r ) ) {
 		// No se puede deshacer sin pisar ediciones posteriores: se pausa y se avisa.
 		pd_seo_poner_pausa( true, 'Una página falla tras el cambio ' . (int) $n . ' y no se ha podido deshacer solo: ' . $r->get_error_message() );
@@ -584,13 +872,50 @@ function pd_seo_vigilar( $n, $vuelta = 1 ) {
 	return array( 'cambio' => (int) $n, 'estado' => 'revertido', 'deshechos' => $r, 'motivo' => $motivo );
 }
 
+/**
+ * Un cambio que se quedó «en curso» (el servidor cortó el proceso a medias).
+ * Si la web está bien, se da por aplicado; si no, se restaura la copia.
+ */
+function pd_seo_rescatar( $e ) {
+	if ( (int) $e['momento'] > time() - 5 * MINUTE_IN_SECONDS ) {
+		wp_schedule_single_event( time() + 10 * MINUTE_IN_SECONDS, 'pd_seo_vigilar', array( (int) $e['n'], 'rescate' ) );
+		return array( 'cambio' => (int) $e['n'], 'estado' => 'en-curso' );
+	}
+	$fallan = array();
+	foreach ( (array) $e['urls'] as $u ) {
+		if ( isset( $e['antes'][ $u ] ) && pd_seo_url_propia( $u ) && ! in_array( $u, (array) ( isset( $e['sin_revisar'] ) ? $e['sin_revisar'] : array() ), true ) ) {
+			$m = pd_seo_empeora( $e['antes'][ $u ], pd_seo_comprobar( $u ) );
+			if ( $m ) {
+				$fallan[] = $u . ' ' . $m;
+			}
+		}
+	}
+	if ( ! $fallan ) {
+		pd_seo_estado( $e['n'], 'aplicado', 'Comprobado por el vigilante (el proceso se cortó antes de terminar)', true );
+		wp_schedule_single_event( time() + HOUR_IN_SECONDS, 'pd_seo_vigilar', array( (int) $e['n'], 2 ) );
+		return array( 'cambio' => (int) $e['n'], 'estado' => 'bien' );
+	}
+	$copia = get_option( 'pd_seo_copia_' . (int) $e['n'] );
+	if ( is_array( $copia ) ) {
+		$tx          = new stdClass();
+		$tx->objetos = $copia['objetos'];
+		$tx->fotos   = $copia['fotos'];
+		pd_seo_restaurar_tx( $tx );
+	}
+	$motivo = implode( ' | ', $fallan );
+	pd_seo_estado( $e['n'], 'revertido-vigilante', $motivo );
+	pd_seo_contar_fallo();
+	pd_seo_avisar( 'Cambio deshecho automáticamente', 'Un cambio se quedó a medias y la web fallaba: ' . $motivo . "\n\nSe ha restaurado la copia del cambio " . (int) $e['n'] . '.' );
+	return array( 'cambio' => (int) $e['n'], 'estado' => 'revertido', 'motivo' => $motivo );
+}
+
 /** Revisa todos los cambios aplicados en las últimas 24 horas. */
 add_action( 'pd_seo_vigilar_todo', 'pd_seo_vigilar_todo' );
 function pd_seo_vigilar_todo() {
 	$out = array();
 	$log = array_reverse( pd_seo_log() );
 	foreach ( $log as $e ) {
-		if ( 'aplicado' === $e['estado'] && (int) $e['momento'] > time() - DAY_IN_SECONDS ) {
+		if ( in_array( $e['estado'], array( 'aplicado', 'en-curso' ), true ) && (int) $e['momento'] > time() - DAY_IN_SECONDS ) {
 			$out[] = pd_seo_vigilar( $e['n'], 'manual' );
 		}
 	}

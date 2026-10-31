@@ -87,6 +87,8 @@ function pd_seo_pantalla() {
 		'revertido-vigilante' => 'Deshecho solo (falló en la revisión)',
 		'deshecho'            => 'Deshecho a petición',
 		'deshecho-en-cadena'  => 'Deshecho en cadena',
+		'en-curso'            => 'En curso (pendiente de comprobar)',
+		'no-aplicado'         => 'No aplicado (error al aplicar)',
 	);
 	echo '<div class="wrap"><h1>PD SEO Herramientas</h1>';
 	if ( $msg ) {

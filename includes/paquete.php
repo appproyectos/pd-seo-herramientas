@@ -46,7 +46,7 @@ function pd_seo_paquete_estado( $bloque, $it ) {
 			if ( ! $f ) {
 				return array( 'no-existe', '' );
 			}
-			return array( 'inactive' === $f['status'] ? 'hecho' : 'pendiente', 'origen ' . implode( ', ', wp_list_pluck( (array) maybe_unserialize( $f['sources'] ), 'pattern' ) ) );
+			return array( 'inactive' === $f['status'] ? 'hecho' : 'pendiente', 'origen ' . implode( ', ', wp_list_pluck( (array) pd_seo_deserializar( $f['sources'] ), 'pattern' ) ) );
 		case 'alt_imagenes':
 		case 'alt_catering_casero':
 			$id = isset( $it['id'] ) ? (int) $it['id'] : pd_seo_id_por_archivo( $it['archivo'] );

@@ -19,6 +19,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+// WP Rocket no debe retrasar este script: si no, se pierden los clics que sean la primera interacción.
+add_filter(
+	'rocket_delay_js_exclusions',
+	function ( $excluidos ) {
+		$excluidos   = (array) $excluidos;
+		$excluidos[] = 'pd-seo-medicion';
+		return $excluidos;
+	}
+);
+
 add_action(
 	'wp_footer',
 	function () {
@@ -39,7 +49,8 @@ add_action(
 			return false;
 		}
 		try {
-			return window.wp_has_consent('statistics') || window.wp_has_consent('statistics-anonymous');
+			// Solo «statistics»: Complianz marca «statistics-anonymous» como permitido incluso tras «Rechazar».
+			return window.wp_has_consent('statistics');
 		} catch (e) {
 			return false;
 		}
