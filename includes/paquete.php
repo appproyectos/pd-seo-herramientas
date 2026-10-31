@@ -13,16 +13,64 @@ function pd_seo_dominio() {
 	return preg_replace( '/^www\./', '', strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) );
 }
 
-/** Paquetes del dominio actual: nombre de archivo => datos. */
+/** Carpeta de paquetes de esta web (uploads/pd-seo/paquetes), protegida contra acceso directo. */
+function pd_seo_paquetes_dir( $crear = false ) {
+	$up  = wp_upload_dir();
+	$dir = trailingslashit( $up['basedir'] ) . 'pd-seo/paquetes/';
+	if ( $crear && ! is_dir( $dir ) ) {
+		wp_mkdir_p( $dir );
+		file_put_contents( dirname( $dir ) . '/.htaccess', "Require all denied\nDeny from all\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		file_put_contents( dirname( $dir ) . '/index.php', "<?php // Silencio.\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		file_put_contents( $dir . 'index.php', "<?php // Silencio.\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+	}
+	return $dir;
+}
+
+/** Paquetes del dominio actual: nombre de archivo => datos. Primero los de uploads, después los de data/ del plugin. */
 function pd_seo_paquetes() {
 	$out = array();
-	foreach ( (array) glob( PD_SEO_DIR . 'data/*.json' ) as $f ) {
+	$ficheros = array_merge( (array) glob( pd_seo_paquetes_dir() . '*.json' ), (array) glob( PD_SEO_DIR . 'data/*.json' ) );
+	foreach ( $ficheros as $f ) {
 		$d = json_decode( (string) file_get_contents( $f ), true );
 		if ( is_array( $d ) && isset( $d['dominio'] ) && ( pd_seo_dominio() === $d['dominio'] || apply_filters( 'pd_seo_paquete_cualquier_dominio', false ) ) ) {
-			$out[ basename( $f, '.json' ) ] = $d;
+			$clave = basename( $f, '.json' );
+			if ( ! isset( $out[ $clave ] ) ) {
+				$out[ $clave ] = $d;
+			}
 		}
 	}
 	return $out;
+}
+
+/** Guarda (o borra) un paquete de correcciones de esta web en uploads/pd-seo/paquetes/<nombre>.json. */
+function pd_seo_paquete_guardar( $nombre, $datos ) {
+	$nombre = sanitize_file_name( strtolower( (string) $nombre ) );
+	$nombre = preg_replace( '/\.json$/', '', $nombre );
+	if ( '' === $nombre ) {
+		return new WP_Error( 'pd_seo_paquete_nombre', 'Hace falta un nombre de paquete (por ejemplo 2026-11-correcciones).' );
+	}
+	$ruta = pd_seo_paquetes_dir( true ) . $nombre . '.json';
+	if ( null === $datos ) {
+		if ( file_exists( $ruta ) ) {
+			wp_delete_file( $ruta );
+		}
+		return array( 'borrado' => true, 'paquete' => $nombre );
+	}
+	if ( ! is_array( $datos ) || empty( $datos['bloques'] ) || ! is_array( $datos['bloques'] ) ) {
+		return new WP_Error( 'pd_seo_paquete_formato', 'El paquete tiene que ser un objeto con «nombre», «dominio» y «bloques».' );
+	}
+	if ( empty( $datos['dominio'] ) || pd_seo_dominio() !== $datos['dominio'] ) {
+		return new WP_Error( 'pd_seo_paquete_dominio', 'El campo «dominio» del paquete tiene que ser ' . pd_seo_dominio() . '.' );
+	}
+	$json = wp_json_encode( $datos, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+	if ( false === file_put_contents( $ruta, $json ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
+		return new WP_Error( 'pd_seo_paquete_escritura', 'No se pudo escribir el paquete en uploads/pd-seo/paquetes/.' );
+	}
+	$n = 0;
+	foreach ( $datos['bloques'] as $b ) {
+		$n += isset( $b['items'] ) && is_array( $b['items'] ) ? count( $b['items'] ) : 0;
+	}
+	return array( 'guardado' => true, 'paquete' => $nombre, 'bloques' => count( $datos['bloques'] ), 'elementos' => $n );
 }
 
 /** Busca un post por slug en cualquier tipo. */

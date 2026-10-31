@@ -415,6 +415,22 @@ add_action(
 		);
 
 		pd_seo_registrar(
+			'paquete-guardar',
+			'Guardar un paquete de correcciones propuestas',
+			'Guarda en esta web (uploads/pd-seo/paquetes) un paquete de correcciones propuestas en JSON, con el mismo formato que muestra paquete-ver: {"nombre", "dominio", "version", "bloques": {clave: {"titulo", "items": [...]}}}. El campo «dominio» tiene que coincidir con el de la web. No aplica nada: después se revisa con paquete-ver y se aplica con paquete-aplicar. Con borrar=true elimina el paquete.',
+			array(
+				'nombre' => array( 'type' => 'string', 'description' => 'Nombre del paquete, sin extensión (por ejemplo 2026-11-correcciones).' ),
+				'datos'  => array( 'type' => 'object', 'description' => 'El paquete completo.' ),
+				'borrar' => array( 'type' => 'boolean', 'default' => false ),
+			),
+			array( 'nombre' ),
+			function ( $in ) {
+				return pd_seo_paquete_guardar( $in['nombre'], ! empty( $in['borrar'] ) ? null : ( isset( $in['datos'] ) ? $in['datos'] : array() ) );
+			},
+			false
+		);
+
+		pd_seo_registrar(
 			'paquete-aplicar',
 			'Aplicar correcciones propuestas',
 			'Aplica (o simula, por defecto) un bloque de las correcciones propuestas para esta web, elemento a elemento: cada uno es un cambio independiente con su comprobación y reversión. Salta los ya hechos y los opcionales salvo incluir_opcionales. Procesa como máximo «max» elementos por llamada.',
