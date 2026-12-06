@@ -27,7 +27,7 @@ Cada web consulta la última versión publicada en GitHub (Releases) y se actual
 
 ## Versiones
 
-- 1.2.0: actualización automática desde GitHub; abilities `instalar-plugin` (solo carpeta de descargas de la agencia o WordPress.org) y `plugins-ver`.
+- 1.2.0: actualización automática desde GitHub; abilities `instalar-plugin` (solo carpeta de descargas de la agencia o WordPress.org) y `plugins-ver`; Search Console y Analytics por Site Kit (`medicion-estado`, `preparar-medicion`, `medicion-leer`).
 - 1.1.0: paquetes de correcciones en `uploads/pd-seo/paquetes/` y ability `paquete-guardar`; el JSON de Kozinart sale del plugin.
 - 1.0.6: bloques y ajustes de Elementor, schema de servicio y FAQ, cookies (LSSI), medición, tema.
 - 1.0.3: imágenes externas, categorías, estado de página.

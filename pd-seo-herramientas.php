@@ -48,6 +48,7 @@ require_once PD_SEO_DIR . 'includes/schema.php';
 require_once PD_SEO_DIR . 'includes/bloques.php';
 require_once PD_SEO_DIR . 'includes/plugins.php';
 require_once PD_SEO_DIR . 'includes/actualizador.php';
+require_once PD_SEO_DIR . 'includes/sitekit.php';
 
 // Al desactivar se quitan las revisiones programadas (el historial y las copias se conservan).
 register_deactivation_hook(

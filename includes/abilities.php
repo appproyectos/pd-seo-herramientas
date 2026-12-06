@@ -550,6 +550,41 @@ add_action(
 		);
 
 		pd_seo_registrar(
+			'medicion-estado',
+			'Estado de Search Console y Analytics',
+			'Dice si Site Kit está instalado y activo, qué propiedades de Search Console y Analytics tiene conectadas y qué pasos quedan por hacer a mano.',
+			array(),
+			array(),
+			'pd_seo_sitekit_estado',
+			true
+		);
+
+		pd_seo_registrar(
+			'preparar-medicion',
+			'Instalar Site Kit si falta',
+			'Si Site Kit no está, lo instala desde WordPress.org y lo activa (con la misma comprobación de la portada que «instalar-plugin»). La conexión con la cuenta de Google no se puede hacer desde aquí: devuelve los pasos que quedan a mano.',
+			array( 'simular' => $simular ),
+			array(),
+			'pd_seo_preparar_medicion',
+			false,
+			false
+		);
+
+		pd_seo_registrar(
+			'medicion-leer',
+			'Leer Search Console o Analytics',
+			'Lee datos de esta web a través de Site Kit: «busquedas», «paginas» o «evolucion» (Search Console: clics, impresiones, CTR, posición) y «visitas» o «canales» (Analytics: sesiones, usuarios, páginas vistas). Solo lectura.',
+			array(
+				'informe' => array( 'type' => 'string', 'enum' => array( 'busquedas', 'paginas', 'evolucion', 'visitas', 'canales' ), 'default' => 'busquedas' ),
+				'dias'    => array( 'type' => 'integer', 'default' => 28, 'minimum' => 7, 'maximum' => 480 ),
+				'limite'  => array( 'type' => 'integer', 'default' => 25, 'minimum' => 1, 'maximum' => 100 ),
+			),
+			array(),
+			'pd_seo_medicion_leer',
+			true
+		);
+
+		pd_seo_registrar(
 			'pausa',
 			'Poner la pausa de seguridad',
 			'Activa la pausa: con ella no se aplica ningún cambio. Se activa sola tras tres reversiones automáticas en una hora. Quitarla solo se puede desde el panel de WordPress (Herramientas > PD SEO).',
