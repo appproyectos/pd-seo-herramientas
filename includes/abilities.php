@@ -517,6 +517,39 @@ add_action(
 		);
 
 		pd_seo_registrar(
+			'plugins-ver',
+			'Ver plugins y actualización de PD SEO',
+			'Lista los plugins instalados (versión y si están activos), las últimas instalaciones hechas desde aquí y si hay versión nueva de PD SEO Herramientas en GitHub.',
+			array( 'releer' => array( 'type' => 'boolean', 'default' => false, 'description' => 'true: vuelve a consultar GitHub ahora en vez de usar la última lectura.' ) ),
+			array(),
+			function ( $in ) {
+				return array(
+					'pd_seo'        => pd_seo_act_estado( ! empty( $in['releer'] ) ),
+					'plugins'       => pd_seo_plugins_instalados(),
+					'instalaciones' => array_reverse( (array) get_option( PD_SEO_PLUGINS_LOG, array() ) ),
+				);
+			},
+			true
+		);
+
+		pd_seo_registrar(
+			'instalar-plugin',
+			'Instalar o actualizar un plugin',
+			'Instala un plugin (o lo actualiza si ya está) y lo activa. Solo desde dos orígenes: «descargas» (un zip de la carpeta de descargas de la agencia) o «wordpress» (directorio oficial de WordPress.org, por su slug). Comprueba la portada antes y después: si empeora, desactiva el plugin. No desinstala ni borra plugins.',
+			array(
+				'origen'  => array( 'type' => 'string', 'enum' => array( 'descargas', 'wordpress' ) ),
+				'archivo' => array( 'type' => 'string', 'description' => 'Con origen «descargas»: nombre del zip, p. ej. mi-plugin-1.0.zip' ),
+				'slug'    => array( 'type' => 'string', 'description' => 'Con origen «wordpress»: slug del plugin, p. ej. mainwp-child' ),
+				'activar' => array( 'type' => 'boolean', 'default' => true ),
+				'simular' => $simular,
+			),
+			array( 'origen' ),
+			'pd_seo_instalar_plugin',
+			false,
+			false
+		);
+
+		pd_seo_registrar(
 			'pausa',
 			'Poner la pausa de seguridad',
 			'Activa la pausa: con ella no se aplica ningún cambio. Se activa sola tras tres reversiones automáticas en una hora. Quitarla solo se puede desde el panel de WordPress (Herramientas > PD SEO).',

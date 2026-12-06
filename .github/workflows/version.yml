@@ -1,0 +1,31 @@
+name: Publicar versión
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comprobar que la etiqueta coincide con la versión del plugin
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          grep -q "Version: *$V\$" pd-seo-herramientas.php
+          grep -q "'PD_SEO_VER', '$V'" pd-seo-herramientas.php
+          echo "V=$V" >> "$GITHUB_ENV"
+      - name: Comprobar sintaxis PHP
+        run: find . -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Crear zip y manifiesto
+        run: |
+          git archive --format=zip --prefix=pd-seo-herramientas/ -o "pd-seo-herramientas-$V.zip" HEAD
+          REQ=$(sed -n 's/^ \* Requires at least: *//p' pd-seo-herramientas.php)
+          PHPV=$(sed -n 's/^ \* Requires PHP: *//p' pd-seo-herramientas.php)
+          NOV=$(sed -n "s/^- $V: *//p" README.md | head -1)
+          jq -n --arg v "$V" --arg r "$REQ" --arg p "$PHPV" --arg n "$NOV" \
+            '{version:$v, requiere:$r, probado:"", php:$p, novedades:$n}' > pd-seo-herramientas.json
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "pd-seo-herramientas-$V.zip" pd-seo-herramientas.json --title "$V" --notes-file pd-seo-herramientas.json --latest

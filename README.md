@@ -21,8 +21,13 @@ También corrige el problema LSSI de Site Kit + Complianz: las etiquetas de Goog
 
 Las correcciones propuestas para una web (redirecciones, textos alternativos, textos, etc.) son datos de cliente y no van en el plugin. Se guardan en `wp-content/uploads/pd-seo/paquetes/<nombre>.json` (carpeta protegida), con la ability `pd-seo/paquete-guardar`, y se revisan y aplican con `paquete-ver` y `paquete-aplicar`. La carpeta `data/` del plugin se sigue leyendo por compatibilidad, pero no debe contener JSON de clientes.
 
+## Actualizaciones (desde 1.2.0)
+
+Cada web consulta la última versión publicada en GitHub (Releases) y se actualiza sola. Para publicar una versión: cambiar el número en `pd-seo-herramientas.php` (cabecera y `PD_SEO_VER`), subirlo a `main` y crear la etiqueta `vX.Y.Z`; la acción `.github/workflows/version.yml` crea la versión con el zip y el manifiesto. El repositorio tiene que ser público. Una web concreta se excluye con `define( 'PD_SEO_SIN_AUTO', true );` en `wp-config.php`.
+
 ## Versiones
 
+- 1.2.0: actualización automática desde GitHub; abilities `instalar-plugin` (solo carpeta de descargas de la agencia o WordPress.org) y `plugins-ver`.
 - 1.1.0: paquetes de correcciones en `uploads/pd-seo/paquetes/` y ability `paquete-guardar`; el JSON de Kozinart sale del plugin.
 - 1.0.6: bloques y ajustes de Elementor, schema de servicio y FAQ, cookies (LSSI), medición, tema.
 - 1.0.3: imágenes externas, categorías, estado de página.
