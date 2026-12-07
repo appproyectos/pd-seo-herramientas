@@ -585,6 +585,34 @@ add_action(
 		);
 
 		pd_seo_registrar(
+			'actualizaciones-ver',
+			'Ver actualizaciones pendientes',
+			'Dice qué versión de WordPress y PHP tiene la web y qué plugins, temas y versión de WordPress están pendientes de actualizar. Solo lectura.',
+			array( 'releer' => array( 'type' => 'boolean', 'default' => false, 'description' => 'true: vuelve a consultar a WordPress.org ahora (más lento).' ) ),
+			array(),
+			'pd_seo_actualizaciones_ver',
+			true
+		);
+
+		pd_seo_registrar(
+			'actualizar',
+			'Actualizar plugins, temas o WordPress',
+			'Aplica actualizaciones pendientes de una en una, comprobando la portada antes y después de cada una. Si la portada empeora se detiene y avisa; no puede volver a la versión anterior, pero si el culpable es un plugin lo desactiva para que la web vuelva a cargar. En «nucleo» solo aplica versiones menores salvo que se pida permitir_mayor.',
+			array(
+				'tipo'           => array( 'type' => 'string', 'enum' => array( 'plugins', 'temas', 'nucleo' ), 'default' => 'plugins' ),
+				'plugins'        => array( 'type' => 'array', 'items' => array( 'type' => 'string' ), 'description' => 'Archivos de plugin (carpeta/archivo.php). Vacío: todos los pendientes.' ),
+				'temas'          => array( 'type' => 'array', 'items' => array( 'type' => 'string' ), 'description' => 'Carpetas de tema. Vacío: todos los pendientes.' ),
+				'excluir'        => array( 'type' => 'array', 'items' => array( 'type' => 'string' ) ),
+				'permitir_mayor' => array( 'type' => 'boolean', 'default' => false ),
+				'simular'        => $simular,
+			),
+			array(),
+			'pd_seo_actualizar',
+			false,
+			false
+		);
+
+		pd_seo_registrar(
 			'pausa',
 			'Poner la pausa de seguridad',
 			'Activa la pausa: con ella no se aplica ningún cambio. Se activa sola tras tres reversiones automáticas en una hora. Quitarla solo se puede desde el panel de WordPress (Herramientas > PD SEO).',
