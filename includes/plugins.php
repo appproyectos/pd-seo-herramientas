@@ -52,7 +52,7 @@ function pd_seo_plugin_origen( $in ) {
 		if ( 'https' !== wp_parse_url( $url, PHP_URL_SCHEME ) || 'downloads.wordpress.org' !== wp_parse_url( $url, PHP_URL_HOST ) ) {
 			return new WP_Error( 'pd_seo_wporg', 'La descarga de «' . $slug . '» no viene de downloads.wordpress.org: no la instalo.' );
 		}
-		return array( 'origen' => 'wordpress', 'url' => $url, 'nombre' => isset( $info->name ) ? (string) $info->name : $slug, 'version' => isset( $info->version ) ? (string) $info->version : '', 'slug' => $slug );
+		return array( 'origen' => 'wordpress', 'url' => $url, 'nombre' => isset( $info->name ) ? wp_strip_all_tags( html_entity_decode( (string) $info->name, ENT_QUOTES, 'UTF-8' ) ) : $slug, 'version' => isset( $info->version ) ? (string) $info->version : '', 'slug' => $slug );
 	}
 	return new WP_Error( 'pd_seo_origen', 'Origen no válido: usa «descargas» (zip de la carpeta de la agencia) o «wordpress» (directorio oficial).' );
 }
