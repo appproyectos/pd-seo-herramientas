@@ -138,6 +138,31 @@ function pd_seo_act_error( $r, $skin ) {
  *   permitir_mayor  false: en «nucleo» solo versiones menores de la misma rama
  *   simular  true por defecto
  */
+/** Versión instalada de verdad de un plugin, un tema o WordPress, leída del disco. */
+function pd_seo_act_version_real( $tipo, $clave ) {
+	if ( 'plugins' === $tipo ) {
+		$f = WP_PLUGIN_DIR . '/' . $clave;
+		if ( ! is_readable( $f ) ) {
+			return '';
+		}
+		$d = get_file_data( $f, array( 'v' => 'Version' ), 'plugin' );
+		return isset( $d['v'] ) ? (string) $d['v'] : '';
+	}
+	if ( 'temas' === $tipo ) {
+		$f = get_theme_root( $clave ) . '/' . $clave . '/style.css';
+		if ( ! is_readable( $f ) ) {
+			return '';
+		}
+		$d = get_file_data( $f, array( 'v' => 'Version' ), 'theme' );
+		return isset( $d['v'] ) ? (string) $d['v'] : '';
+	}
+	$f = ABSPATH . WPINC . '/version.php';
+	if ( is_readable( $f ) && preg_match( '/\$wp_version\s*=\s*\'([^\']+)\'/', (string) file_get_contents( $f ), $m ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
+		return $m[1];
+	}
+	return '';
+}
+
 function pd_seo_actualizar( $in ) {
 	pd_seo_act_cargar();
 	$simular = ! isset( $in['simular'] ) || (bool) $in['simular'];
@@ -226,6 +251,19 @@ function pd_seo_actualizar( $in ) {
 	$despues  = $antes;
 	$ultima   = $antes;
 	foreach ( $cola as $clave => $item ) {
+		// Tras cada actualización WordPress borra su lista de pendientes: si este elemento ya no está en ella,
+		// se vuelve a pedir. Sin esto WordPress lo da por «al día» sin tocarlo.
+		if ( 'plugins' === $tipo ) {
+			$t = get_site_transient( 'update_plugins' );
+			if ( ! is_object( $t ) || empty( $t->response[ $clave ] ) ) {
+				wp_update_plugins();
+			}
+		} elseif ( 'temas' === $tipo ) {
+			$t = get_site_transient( 'update_themes' );
+			if ( ! is_object( $t ) || empty( $t->response[ $clave ] ) ) {
+				wp_update_themes();
+			}
+		}
 		$skin = new WP_Ajax_Upgrader_Skin();
 		ob_start();
 		if ( 'plugins' === $tipo ) {
@@ -245,6 +283,16 @@ function pd_seo_actualizar( $in ) {
 
 		$error = pd_seo_act_error( $r, $skin );
 		$fila  = array( 'elemento' => $clave, 'nombre' => $item['nombre'], 'de' => $item['actual'], 'a' => $item['nueva'], 'estado' => $error ? 'error' : 'actualizado', 'motivo' => $error );
+
+		// No se da por hecho: se lee la versión que queda instalada de verdad.
+		$real = pd_seo_act_version_real( $tipo, $clave );
+		if ( '' !== $real ) {
+			$fila['instalada'] = $real;
+			if ( ! $error && version_compare( $real, (string) $item['actual'], '<=' ) ) {
+				$fila['estado'] = 'sin-cambios';
+				$fila['motivo'] = 'WordPress no ha aplicado la actualización: la versión instalada sigue siendo la ' . $real . '.';
+			}
+		}
 
 		// La portada tras cada actualización: si empeora, se para aquí.
 		$despues = pd_seo_resumen( pd_seo_comprobar( $inicio ) );
