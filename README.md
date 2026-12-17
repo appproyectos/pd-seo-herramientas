@@ -21,12 +21,21 @@ También corrige el problema LSSI de Site Kit + Complianz: las etiquetas de Goog
 
 Las correcciones propuestas para una web (redirecciones, textos alternativos, textos, etc.) son datos de cliente y no van en el plugin. Se guardan en `wp-content/uploads/pd-seo/paquetes/<nombre>.json` (carpeta protegida), con la ability `pd-seo/paquete-guardar`, y se revisan y aplican con `paquete-ver` y `paquete-aplicar`. La carpeta `data/` del plugin se sigue leyendo por compatibilidad, pero no debe contener JSON de clientes.
 
+## Enlace con la app de clientes (desde 1.4.0)
+
+El portal (PD Portal Clientes) se conecta con un usuario **Editor** y su contraseña de aplicación, nunca con un administrador.
+
+- Entradas del blog: acepta en `wp/v2/posts` el campo `meta` con `rank_math_title`, `rank_math_description` y `rank_math_focus_keyword` (solo entradas, solo quien puede editarlas).
+- `GET /wp-json/pd-seo/v1/portal-resumen?desde=N&dias=28&vigilar[]=…`: cambios aplicados del historial con número mayor que N y totales de Search Console con las 100 búsquedas principales, más las vigiladas que estén entre las 1.000 primeras. Solo lectura. Los datos de Google se leen como el administrador que conectó Site Kit (`pd_seo_lector_sitekit`), con informes fijos; el portal no puede pedir otra cosa. 6 horas en caché.
+- Para apagarlo en una web: `define( 'PD_SEO_SIN_PORTAL', true );` en `wp-config.php`.
+
 ## Actualizaciones (desde 1.2.0)
 
 Cada web consulta la última versión publicada en GitHub (Releases) y se actualiza sola. Para publicar una versión: cambiar el número en `pd-seo-herramientas.php` (cabecera y `PD_SEO_VER`), subirlo a `main` y crear la etiqueta `vX.Y.Z`; la acción `.github/workflows/version.yml` crea la versión con el zip y el manifiesto. El repositorio tiene que ser público. Una web concreta se excluye con `define( 'PD_SEO_SIN_AUTO', true );` en `wp-config.php`.
 
 ## Versiones
 
+- 1.4.0: enlace con la app de clientes (PD Portal) sin ser administrador: título, descripción y palabra clave de Rank Math en las entradas por la REST (usuario Editor) y resumen de solo lectura `pd-seo/v1/portal-resumen` (historial aplicado y Search Console vía Site Kit). Se apaga con `PD_SEO_SIN_PORTAL`.
 - 1.3.0: abilities `actualizaciones-ver` y `actualizar` (plugins, temas y versiones menores de WordPress, de una en una y con comprobación de la portada).
 - 1.3.1: `actualizar` comprueba la versión que queda instalada de verdad y avisa si WordPress no ha aplicado la actualización.
 - 1.2.0: actualización automática desde GitHub; abilities `instalar-plugin` (solo carpeta de descargas de la agencia o WordPress.org) y `plugins-ver`; Search Console y Analytics por Site Kit (`medicion-estado`, `preparar-medicion`, `medicion-leer`).
