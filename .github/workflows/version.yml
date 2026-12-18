@@ -28,4 +28,11 @@ jobs:
       - name: Publicar
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "pd-seo-herramientas-$V.zip" pd-seo-herramientas.json --title "$V" --notes-file pd-seo-herramientas.json --latest
+        # Si la versión se creó a mano en GitHub (Releases → nueva versión), solo se le añaden los archivos.
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "pd-seo-herramientas-$V.zip" pd-seo-herramientas.json --clobber
+            gh release edit "$GITHUB_REF_NAME" --latest
+          else
+            gh release create "$GITHUB_REF_NAME" "pd-seo-herramientas-$V.zip" pd-seo-herramientas.json --title "$V" --notes-file pd-seo-herramientas.json --latest
+          fi
