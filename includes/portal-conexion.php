@@ -87,6 +87,42 @@ function pd_seo_portal_revocar( $user_id, $menos = '' ) {
 	}
 }
 
+/**
+ * Recorta lo que puede hacer «pd-portal» aunque sea Editor o Gestor de la tienda: solo crear y
+ * editar sus propias entradas, subir fotos y (con Tienda) los productos. Así, si alguien se hiciera
+ * con el portal, no podría meter código en la web (unfiltered_html), tocar ni borrar páginas,
+ * borrar o cambiar entradas de otros, ni tocar usuarios, temas o plugins.
+ */
+function pd_seo_portal_permisos_vetados() {
+	return (array) apply_filters(
+		'pd_seo_portal_permisos_vetados',
+		array(
+			'unfiltered_html', 'unfiltered_upload',
+			'edit_others_posts', 'delete_others_posts', 'delete_published_posts', 'delete_private_posts', 'edit_private_posts', 'read_private_posts',
+			'edit_pages', 'edit_others_pages', 'edit_published_pages', 'edit_private_pages', 'publish_pages',
+			'delete_pages', 'delete_others_pages', 'delete_published_pages', 'delete_private_pages', 'read_private_pages',
+			'moderate_comments', 'manage_links', 'edit_theme_options', 'edit_dashboard', 'import', 'export',
+			'list_users', 'edit_users', 'create_users', 'delete_users', 'promote_users', 'remove_users',
+			'manage_options', 'install_plugins', 'activate_plugins', 'edit_plugins', 'update_plugins', 'delete_plugins',
+			'switch_themes', 'edit_themes', 'install_themes', 'update_themes', 'delete_themes', 'update_core', 'edit_files',
+		)
+	);
+}
+
+add_filter(
+	'user_has_cap',
+	function ( $allcaps, $caps, $args, $user ) {
+		if ( $user instanceof WP_User && PD_SEO_PORTAL_USUARIO === $user->user_login ) {
+			foreach ( pd_seo_portal_permisos_vetados() as $cap ) {
+				$allcaps[ $cap ] = false;
+			}
+		}
+		return $allcaps;
+	},
+	20,
+	4
+);
+
 /* ---------- Camino 1: el portal la pide con el acceso de la Flota ---------- */
 
 add_action(
@@ -133,8 +169,8 @@ function pd_seo_portal_leer_clave( $clave ) {
 	}
 	$portal = esc_url_raw( (string) $d['p'], array( 'https', 'http' ) );
 	$host   = wp_parse_url( $portal, PHP_URL_HOST );
-	if ( ! $portal || ! $host ) {
-		return new WP_Error( 'pd_seo_portal', 'La dirección del portal de la clave no es válida.' );
+	if ( ! $portal || ! $host || ( 'https' !== wp_parse_url( $portal, PHP_URL_SCHEME ) && 'local' !== wp_get_environment_type() ) ) {
+		return new WP_Error( 'pd_seo_portal', 'La dirección del portal de la clave no es válida (tiene que ser https).' );
 	}
 	// Solo el portal de la agencia (se puede cambiar con el filtro), salvo pruebas en local.
 	$permitidos = (array) apply_filters( 'pd_seo_portales', array( 'clientes.proyectosdigitales.es' ) );
@@ -187,7 +223,7 @@ function pd_seo_portal_caja() {
 	if ( is_array( $c ) && ! empty( $c['fecha'] ) ) {
 		echo '<p>Conectada el ' . esc_html( $c['fecha'] ) . ' (' . esc_html( $c['como'] ) . ( ! empty( $c['cliente'] ) ? ', app de ' . esc_html( $c['cliente'] ) : '' ) . '). Usuario «' . esc_html( PD_SEO_PORTAL_USUARIO ) . '», nunca administrador. Para cortarla: Usuarios → ' . esc_html( PD_SEO_PORTAL_USUARIO ) . ' → «Contraseñas de aplicación» → Revocar.</p>';
 	} else {
-		echo '<p>Para que el portal publique las entradas del blog de esta web: en el portal, ficha del cliente → «Web del cliente» → «Clave de conexión», cópiala y pégala aquí. Se crea solo un usuario «' . esc_html( PD_SEO_PORTAL_USUARIO ) . '» con perfil Editor (nunca administrador).</p>';
+		echo '<p>Para que el portal publique las entradas del blog de esta web: en el portal, ficha del cliente → «Web del cliente» → «Generar clave de conexión», cópiala y pégala aquí. Se crea solo un usuario «' . esc_html( PD_SEO_PORTAL_USUARIO ) . '» con perfil Editor (nunca administrador).</p>';
 	}
 	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 	wp_nonce_field( 'pd_seo_accion' );
@@ -207,7 +243,21 @@ function pd_seo_portal_hay_plantilla_entrada() {
 		return false;
 	}
 	$c = get_option( 'elementor_pro_theme_builder_conditions', array() );
-	return ! empty( $c['single'] ) || ! empty( $c['single-post'] );
+	// Plantillas «Individual» cuyas condiciones cubren las entradas (todas, todo lo individual o
+	// «singular/post…»). Una plantilla solo para páginas no cuenta.
+	foreach ( array( 'single', 'single-post' ) as $lugar ) {
+		if ( empty( $c[ $lugar ] ) || ! is_array( $c[ $lugar ] ) ) {
+			continue;
+		}
+		foreach ( $c[ $lugar ] as $condiciones ) {
+			foreach ( (array) $condiciones as $cond ) {
+				if ( preg_match( '#^include/(general|singular$|singular/(post|in_|post_by_author|by_author))#', (string) $cond ) ) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
 }
 
 add_action(

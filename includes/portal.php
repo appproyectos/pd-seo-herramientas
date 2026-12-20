@@ -70,7 +70,8 @@ add_action(
 			array(
 				'methods'             => 'GET',
 				'permission_callback' => function () {
-					return current_user_can( 'edit_others_posts' );
+					// El usuario «pd-portal» (1.5) no tiene edit_others_posts: se le deja leer el resumen igual.
+					return current_user_can( 'edit_others_posts' ) || ( defined( 'PD_SEO_PORTAL_USUARIO' ) && PD_SEO_PORTAL_USUARIO === wp_get_current_user()->user_login && current_user_can( 'edit_posts' ) );
 				},
 				'args'                => array(
 					'desde'    => array( 'type' => 'integer', 'default' => 0, 'minimum' => 0 ),
