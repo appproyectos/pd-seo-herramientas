@@ -27,6 +27,7 @@ El portal (PD Portal Clientes) se conecta con un usuario **Editor** y su contras
 
 - Entradas del blog: acepta en `wp/v2/posts` el campo `meta` con `rank_math_title`, `rank_math_description` y `rank_math_focus_keyword` (solo entradas, solo quien puede editarlas).
 - `GET /wp-json/pd-seo/v1/portal-resumen?desde=N&dias=28&vigilar[]=…`: cambios aplicados del historial con número mayor que N y totales de Search Console con las 100 búsquedas principales, más las vigiladas que estén entre las 1.000 primeras. Solo lectura. Los datos de Google se leen como el administrador que conectó Site Kit (`pd_seo_lector_sitekit`), con informes fijos; el portal no puede pedir otra cosa. 6 horas en caché.
+- Conexión en un clic (1.5.0): el usuario «pd-portal» y su contraseña de aplicación «PD Portal» los crea el plugin. Desde la Flota del portal (`POST /wp-json/pd-seo/v1/portal-conectar`, solo administradores) o pegando en Herramientas → PD SEO la clave de conexión de la ficha del cliente (un solo uso, caduca en una hora; solo se acepta el portal clientes.proyectosdigitales.es, filtro `pd_seo_portales`). Cada conexión anula la contraseña anterior.
 - Para apagarlo en una web: `define( 'PD_SEO_SIN_PORTAL', true );` en `wp-config.php`.
 
 ## Actualizaciones (desde 1.2.0)
@@ -35,6 +36,7 @@ Cada web consulta la última versión publicada en GitHub (Releases) y se actual
 
 ## Versiones
 
+- 1.5.0: conexión con la app de clientes en un clic: crea el usuario «pd-portal» (Editor, o Gestor de la tienda) y su contraseña de aplicación y se la entrega al portal, desde su Flota (`POST pd-seo/v1/portal-conectar`) o con la clave de conexión pegada en Herramientas → PD SEO. Aspecto por defecto de las entradas hechas con la plantilla de la casa si la web no tiene plantilla de entradas de Elementor.
 - 1.4.0: enlace con la app de clientes (PD Portal) sin ser administrador: título, descripción y palabra clave de Rank Math en las entradas por la REST (usuario Editor) y resumen de solo lectura `pd-seo/v1/portal-resumen` (historial aplicado y Search Console vía Site Kit). Se apaga con `PD_SEO_SIN_PORTAL`.
 - 1.3.0: abilities `actualizaciones-ver` y `actualizar` (plugins, temas y versiones menores de WordPress, de una en una y con comprobación de la portada).
 - 1.3.1: `actualizar` comprueba la versión que queda instalada de verdad y avisa si WordPress no ha aplicado la actualización.

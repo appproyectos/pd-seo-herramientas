@@ -34,6 +34,9 @@ add_action(
 			pd_seo_poner_pausa( false );
 			delete_option( 'pd_seo_aviso' );
 			$msg = 'Pausa quitada.';
+		} elseif ( 'portal_conectar' === $hacer && function_exists( 'pd_seo_portal_conectar_con_clave' ) ) {
+			$r   = pd_seo_portal_conectar_con_clave( isset( $_POST['clave'] ) ? sanitize_text_field( wp_unslash( $_POST['clave'] ) ) : '', ! empty( $_POST['tienda'] ) );
+			$msg = is_wp_error( $r ) ? 'No se ha conectado: ' . $r->get_error_message() : $r;
 		} elseif ( 'revisar' === $hacer ) {
 			$r   = pd_seo_vigilar_todo();
 			$msg = 'Revisados ' . count( $r ) . ' cambios de las últimas 24 horas.';
@@ -96,6 +99,9 @@ function pd_seo_pantalla() {
 	}
 	echo '<p>Cada cambio se comprueba antes y después de aplicarlo, y otra vez a los 5 y a los 60 minutos. Si la página falla, el cambio se deshace solo y se avisa por correo a ' . esc_html( get_option( 'admin_email' ) ) . '.</p>';
 	echo '<p><strong>Estado:</strong> ' . ( $pausa ? '<span style="color:#b32d2e">En pausa: ' . esc_html( $pausa['motivo'] ) . '</span> ' . pd_seo_boton( 'quitar_pausa', 'Quitar la pausa', array(), 'button button-primary' ) : '<span style="color:#008a20">Activo</span> ' . pd_seo_boton( 'pausa', 'Poner en pausa' ) ) . ' ' . pd_seo_boton( 'revisar', 'Revisar ahora los cambios recientes' ) . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput -- pd_seo_boton escapa.
+	if ( function_exists( 'pd_seo_portal_caja' ) ) {
+		pd_seo_portal_caja();
+	}
 	echo '<table class="widefat striped"><thead><tr><th>Nº</th><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Detalle</th><th>Estado</th><th></th></tr></thead><tbody>';
 	if ( ! $log ) {
 		echo '<tr><td colspan="7">Todavía no hay cambios.</td></tr>';
