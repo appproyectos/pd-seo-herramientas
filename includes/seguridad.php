@@ -238,6 +238,11 @@ function pd_seo_foto_objeto( $o ) {
 		case 'robots':
 			$f = ABSPATH . 'robots.txt';
 			return array( 'existe' => file_exists( $f ), 'contenido' => file_exists( $f ) ? (string) file_get_contents( $f ) : '' );
+		case 'opcion-lssi':
+		case 'cmplz-cookie':
+		case 'menu-item':
+			// Opción de reglas LSSI, cookie de Complianz y elemento de menú (lssi.php).
+			return function_exists( 'pd_seo_lssi_foto' ) ? pd_seo_lssi_foto( $o ) : null;
 	}
 	return null;
 }
@@ -265,6 +270,12 @@ function pd_seo_huella( $o ) {
 function pd_seo_restaurar_objeto( $o, $foto ) {
 	global $wpdb;
 	$id = isset( $o['id'] ) ? (int) $o['id'] : 0;
+	if ( in_array( $o['tipo'], array( 'opcion-lssi', 'cmplz-cookie', 'menu-item' ), true ) ) {
+		if ( function_exists( 'pd_seo_lssi_restaurar' ) ) {
+			pd_seo_lssi_restaurar( $o, $foto );
+		}
+		return;
+	}
 	switch ( $o['tipo'] ) {
 		case 'post':
 			if ( ! is_array( $foto ) || ! get_post( $id ) ) {
