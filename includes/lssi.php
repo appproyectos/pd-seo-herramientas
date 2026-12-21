@@ -199,6 +199,19 @@ function pd_seo_lssi_foto( $o ) {
 	return null;
 }
 
+/**
+ * Complianz guarda 30 minutos la lista de scripts que bloquea: sin vaciarla, una regla nueva
+ * (o quitada) no se nota hasta que caduca y la comprobación posterior la daría por fallida.
+ */
+function pd_seo_lssi_vaciar_reglas_cmplz() {
+	if ( function_exists( 'cmplz_delete_transient' ) ) {
+		cmplz_delete_transient( 'cmplz_blocked_scripts' );
+	}
+}
+add_action( 'add_option_' . PD_SEO_LSSI, 'pd_seo_lssi_vaciar_reglas_cmplz' );
+add_action( 'update_option_' . PD_SEO_LSSI, 'pd_seo_lssi_vaciar_reglas_cmplz' );
+add_action( 'delete_option_' . PD_SEO_LSSI, 'pd_seo_lssi_vaciar_reglas_cmplz' );
+
 /** Restaura uno de esos objetos. Devuelve true si era suyo. */
 function pd_seo_lssi_restaurar( $o, $foto ) {
 	global $wpdb;

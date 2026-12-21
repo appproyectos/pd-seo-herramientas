@@ -38,6 +38,7 @@ Cada web consulta la última versión publicada en GitHub (Releases) y se actual
 
 ## Versiones
 
+- 1.6.1: `lssi-bloquear` vacía la lista de scripts que Complianz guarda 30 minutos; sin eso la regla nueva no se aplicaba y el cambio se deshacía solo.
 - 1.6.0: cumplimiento LSSI sin entrar al panel (guía de evidencias de Red.es): `lssi-estado` (terceros que se cargan sin consentimiento), `lssi-bloquear` (scripts e iframes de terceros retenidos por Complianz hasta el consentimiento), `lssi-texto-legal` (identificación del titular y apartados propios junto a los documentos de Complianz), `cookies-ver` y `cookies-completar` (caducidad y función de las cookies de la política), `enlaces-ver` y `enlace-cambiar` (enlaces de Elementor y de menús). El acceso con Google de Site Kit no se carga en la parte pública hasta aceptar preferencias.
 - 1.5.0: conexión con la app de clientes en un clic: crea el usuario «pd-portal» (Editor, o Gestor de la tienda) y su contraseña de aplicación y se la entrega al portal, desde su Flota (`POST pd-seo/v1/portal-conectar`) o con la clave de conexión pegada en Herramientas → PD SEO. Aspecto por defecto de las entradas hechas con la plantilla de la casa si la web no tiene plantilla de entradas de Elementor.
 - 1.4.0: enlace con la app de clientes (PD Portal) sin ser administrador: título, descripción y palabra clave de Rank Math en las entradas por la REST (usuario Editor) y resumen de solo lectura `pd-seo/v1/portal-resumen` (historial aplicado y Search Console vía Site Kit). Se apaga con `PD_SEO_SIN_PORTAL`.
