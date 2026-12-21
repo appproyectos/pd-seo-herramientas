@@ -2,7 +2,9 @@
 
 Plugin de WordPress de Proyectos Digitales para corregir el SEO de una web página a página desde Claude, por MCP: Rank Math (títulos, descripciones, robots, canónicas, redirecciones, robots.txt), textos alternativos, textos y bloques de Elementor, imágenes externas, categorías y schema. Cada cambio comprueba la página antes y después y, si algo falla, se deshace solo (historial, copias, pausa de seguridad y vigilancia por cron).
 
-También corrige el problema LSSI de Site Kit + Complianz: las etiquetas de Google no se cargan hasta que el visitante acepta las cookies de estadística.
+También corrige el problema LSSI de Site Kit + Complianz: las etiquetas de Google no se cargan hasta que el visitante acepta las cookies de estadística, y el acceso con Google no se carga en la parte pública hasta que acepta las de preferencias (se desactiva con `add_filter( 'pd_seo_bloquear_acceso_google', '__return_false' );`).
+
+Desde la 1.6.0 lleva las funciones para cumplir la guía de evidencias LSSI de Red.es sin entrar al panel: bloquear terceros hasta el consentimiento, completar los textos legales de Complianz, completar las cookies de la política y corregir enlaces. Las reglas se guardan en la opción `pd_seo_lssi`.
 
 ## Requisitos
 
@@ -36,6 +38,7 @@ Cada web consulta la última versión publicada en GitHub (Releases) y se actual
 
 ## Versiones
 
+- 1.6.0: cumplimiento LSSI sin entrar al panel (guía de evidencias de Red.es): `lssi-estado` (terceros que se cargan sin consentimiento), `lssi-bloquear` (scripts e iframes de terceros retenidos por Complianz hasta el consentimiento), `lssi-texto-legal` (identificación del titular y apartados propios junto a los documentos de Complianz), `cookies-ver` y `cookies-completar` (caducidad y función de las cookies de la política), `enlaces-ver` y `enlace-cambiar` (enlaces de Elementor y de menús). El acceso con Google de Site Kit no se carga en la parte pública hasta aceptar preferencias.
 - 1.5.0: conexión con la app de clientes en un clic: crea el usuario «pd-portal» (Editor, o Gestor de la tienda) y su contraseña de aplicación y se la entrega al portal, desde su Flota (`POST pd-seo/v1/portal-conectar`) o con la clave de conexión pegada en Herramientas → PD SEO. Aspecto por defecto de las entradas hechas con la plantilla de la casa si la web no tiene plantilla de entradas de Elementor.
 - 1.4.0: enlace con la app de clientes (PD Portal) sin ser administrador: título, descripción y palabra clave de Rank Math en las entradas por la REST (usuario Editor) y resumen de solo lectura `pd-seo/v1/portal-resumen` (historial aplicado y Search Console vía Site Kit). Se apaga con `PD_SEO_SIN_PORTAL`.
 - 1.3.0: abilities `actualizaciones-ver` y `actualizar` (plugins, temas y versiones menores de WordPress, de una en una y con comprobación de la portada).
