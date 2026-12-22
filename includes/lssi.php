@@ -191,7 +191,7 @@ function pd_seo_lssi_foto( $o ) {
 			if ( ! $t || ! $id ) {
 				return null;
 			}
-			$fila = $wpdb->get_row( $wpdb->prepare( "SELECT retention, cookieFunction, showOnPolicy, sync FROM {$t} WHERE ID = %d", $id ), ARRAY_A ); // phpcs:ignore WordPress.DB
+			$fila = $wpdb->get_row( $wpdb->prepare( "SELECT retention, cookieFunction, showOnPolicy, sync, serviceID, purpose FROM {$t} WHERE ID = %d", $id ), ARRAY_A ); // phpcs:ignore WordPress.DB
 			return is_array( $fila ) ? $fila : null;
 		case 'menu-item':
 			return 'nav_menu_item' === get_post_type( $id ) ? array( 'url' => (string) get_post_meta( $id, '_menu_item_url', true ) ) : null;
@@ -229,6 +229,7 @@ function pd_seo_lssi_restaurar( $o, $foto ) {
 			$t = pd_seo_lssi_cookies_tabla();
 			if ( $t && $id && is_array( $foto ) ) {
 				$wpdb->update( $t, $foto, array( 'ID' => $id ) ); // phpcs:ignore WordPress.DB
+				pd_seo_lssi_vaciar_cookie_cmplz( $id, isset( $foto['serviceID'] ) ? (int) $foto['serviceID'] : 0 );
 				pd_seo_limpiar_cache( 0 );
 			}
 			return true;
@@ -527,6 +528,71 @@ function pd_seo_lssi_cookies_tabla() {
 	return pd_seo_tabla_existe( $t ) ? $t : '';
 }
 
+/**
+ * Complianz guarda cada cookie una hora en la caché de objetos. Si no se vacía tras tocar la tabla,
+ * su asistente lee la copia vieja y, al sincronizar, la vuelve a guardar encima de lo cambiado.
+ */
+function pd_seo_lssi_vaciar_cookie_cmplz( $id, $servicio = 0 ) {
+	wp_cache_delete( 'cmplz_cookie_' . (int) $id, 'complianz' );
+	if ( $servicio ) {
+		wp_cache_delete( 'cmplz_service_cookies_' . (int) $servicio, 'complianz' );
+		wp_cache_delete( 'cmplz_service_' . (int) $servicio, 'complianz' );
+	}
+	delete_transient( 'cmplz_cookies' );
+}
+
+/** Idiomas que tienen cookies en la tabla de Complianz, con cuántas se ven en la política. */
+function pd_seo_lssi_cookies_idiomas() {
+	global $wpdb;
+	$t = pd_seo_lssi_cookies_tabla();
+	if ( ! $t ) {
+		return array();
+	}
+	$out = array();
+	foreach ( (array) $wpdb->get_results( "SELECT language, COUNT(*) AS n FROM {$t} WHERE deleted = 0 AND ignored = 0 AND showOnPolicy = 1 GROUP BY language", ARRAY_A ) as $f ) { // phpcs:ignore WordPress.DB
+		$out[ (string) $f['language'] ] = (int) $f['n'];
+	}
+	return $out;
+}
+
+/** Idioma de las cookies con el que trabajar: el pedido o, si no, el del sitio (no el del usuario). */
+function pd_seo_lssi_cookies_idioma( $in ) {
+	$pedido = isset( $in['idioma'] ) ? strtolower( substr( preg_replace( '/[^a-zA-Z]/', '', (string) $in['idioma'] ), 0, 2 ) ) : '';
+	if ( $pedido ) {
+		return $pedido;
+	}
+	$sitio = (string) get_option( 'WPLANG' );
+	return $sitio ? strtolower( substr( $sitio, 0, 2 ) ) : 'en';
+}
+
+/** Busca un servicio de Complianz por nombre e idioma; lo crea (sin sincronizar) si no existe. */
+function pd_seo_lssi_servicio_id( $nombre, $idioma, $crear, $comparte = false ) {
+	global $wpdb;
+	$s  = $wpdb->prefix . 'cmplz_services';
+	$id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT ID FROM {$s} WHERE name = %s AND language = %s ORDER BY ID LIMIT 1", $nombre, $idioma ) ); // phpcs:ignore WordPress.DB
+	if ( $id || ! $crear ) {
+		return $id;
+	}
+	$ok = $wpdb->insert( // phpcs:ignore WordPress.DB
+		$s,
+		array(
+			'name'                => $nombre,
+			'slug'                => sanitize_title( $nombre ),
+			'serviceType'         => '',
+			'category'            => '',
+			'thirdParty'          => $comparte ? 1 : 0,
+			'sharesData'          => $comparte ? 1 : 0,
+			'secondParty'         => 0,
+			'privacyStatementURL' => '',
+			'language'            => $idioma,
+			'isTranslationFrom'   => 0,
+			'sync'                => 0,
+			'lastUpdatedDate'     => time(),
+		)
+	);
+	return $ok ? (int) $wpdb->insert_id : 0;
+}
+
 /** Cookies que salen en la política (idioma de la web), con su servicio. */
 function pd_seo_lssi_cookies_ver( $in ) {
 	global $wpdb;
@@ -535,8 +601,8 @@ function pd_seo_lssi_cookies_ver( $in ) {
 		return new WP_Error( 'pd_seo_lssi_cookies', 'Esta web no tiene la tabla de cookies de Complianz.' );
 	}
 	$s      = $wpdb->prefix . 'cmplz_services';
-	$idioma = substr( get_locale(), 0, 2 );
-	$filas  = $wpdb->get_results( $wpdb->prepare( "SELECT c.ID, c.name, c.retention, c.cookieFunction, c.sync, c.isOwnDomainCookie, s.name AS servicio FROM {$t} c LEFT JOIN {$s} s ON s.ID = c.serviceID WHERE c.deleted = 0 AND c.ignored = 0 AND c.showOnPolicy = 1 AND c.language = %s ORDER BY s.name, c.name", $idioma ), ARRAY_A ); // phpcs:ignore WordPress.DB
+	$idioma = pd_seo_lssi_cookies_idioma( $in );
+	$filas  = $wpdb->get_results( $wpdb->prepare( "SELECT c.ID, c.name, c.retention, c.cookieFunction, c.purpose, c.sync, c.isOwnDomainCookie, s.name AS servicio FROM {$t} c LEFT JOIN {$s} s ON s.ID = c.serviceID WHERE c.deleted = 0 AND c.ignored = 0 AND c.showOnPolicy = 1 AND c.language = %s ORDER BY s.name, c.name", $idioma ), ARRAY_A ); // phpcs:ignore WordPress.DB
 	$solo   = ! empty( $in['solo_vacias'] );
 	$out    = array();
 	$vacias = 0;
@@ -550,13 +616,14 @@ function pd_seo_lssi_cookies_ver( $in ) {
 			'id'        => (int) $f['ID'],
 			'nombre'    => $f['name'],
 			'servicio'  => (string) $f['servicio'],
+			'finalidad' => (string) $f['purpose'],
 			'caducidad' => $f['retention'],
 			'funcion'   => $f['cookieFunction'],
 			'propia'    => (bool) $f['isOwnDomainCookie'],
 			'vacia'     => $vacia,
 		);
 	}
-	return array( 'idioma' => $idioma, 'total' => count( (array) $filas ), 'vacias' => $vacias, 'cookies' => $out );
+	return array( 'idioma' => $idioma, 'idiomas' => pd_seo_lssi_cookies_idiomas(), 'total' => count( (array) $filas ), 'vacias' => $vacias, 'sin_servicio' => count( array_filter( (array) $filas, function ( $f ) { return '' === (string) $f['servicio']; } ) ), 'cookies' => $out );
 }
 
 /** Completa caducidad y función, u oculta de la política, las cookies indicadas. */
@@ -571,11 +638,13 @@ function pd_seo_op_lssi_cookies( $in ) {
 	if ( ! $items || count( $items ) > 80 ) {
 		return new WP_Error( 'pd_seo_lssi_cookies', 'Envía entre 1 y 80 cookies por llamada.' );
 	}
-	$cambios = array();
+	$cambios       = array();
+	$viejos        = array();
+	$servicios_txt = array();
 	foreach ( $items as $it ) {
 		$it = (array) $it;
 		$id = isset( $it['id'] ) ? (int) $it['id'] : 0;
-		$f  = $id ? $wpdb->get_row( $wpdb->prepare( "SELECT ID, name, retention, cookieFunction, showOnPolicy FROM {$t} WHERE ID = %d AND deleted = 0", $id ), ARRAY_A ) : null; // phpcs:ignore WordPress.DB
+		$f  = $id ? $wpdb->get_row( $wpdb->prepare( "SELECT ID, name, language, serviceID, retention, cookieFunction, showOnPolicy FROM {$t} WHERE ID = %d AND deleted = 0", $id ), ARRAY_A ) : null; // phpcs:ignore WordPress.DB
 		if ( ! $f ) {
 			return new WP_Error( 'pd_seo_lssi_cookie', 'No existe la cookie con id ' . $id . ' (míralas con «cookies-ver»).' );
 		}
@@ -589,14 +658,27 @@ function pd_seo_op_lssi_cookies( $in ) {
 			if ( isset( $it['funcion'] ) && '' !== trim( (string) $it['funcion'] ) ) {
 				$upd['cookieFunction'] = sanitize_text_field( (string) $it['funcion'] );
 			}
+			if ( isset( $it['finalidad'] ) && '' !== trim( (string) $it['finalidad'] ) ) {
+				$upd['purpose'] = sanitize_text_field( (string) $it['finalidad'] );
+			}
+			if ( isset( $it['servicio'] ) && '' !== trim( (string) $it['servicio'] ) ) {
+				$nombre_s = sanitize_text_field( (string) $it['servicio'] );
+				$sid      = pd_seo_lssi_servicio_id( $nombre_s, (string) $f['language'], ! $simular, ! empty( $it['comparte_datos'] ) );
+				if ( ! $sid && ! $simular ) {
+					return new WP_Error( 'pd_seo_lssi_cookie', 'No se ha podido crear el servicio «' . $nombre_s . '».' );
+				}
+				$upd['serviceID'] = $sid; // 0 al simular si aún no existe: se crearía al aplicar.
+				$servicios_txt[ (int) $f['ID'] ] = $nombre_s . ( $sid ? '' : ' (se crearía)' );
+			}
 		}
 		if ( ! $upd ) {
-			return new WP_Error( 'pd_seo_lssi_cookie', 'La cookie «' . $f['name'] . '» no trae nada que cambiar: caducidad, funcion u ocultar.' );
+			return new WP_Error( 'pd_seo_lssi_cookie', 'La cookie «' . $f['name'] . '» no trae nada que cambiar: caducidad, funcion, servicio, finalidad u ocultar.' );
 		}
+		$viejos[ (int) $f['ID'] ] = (int) $f['serviceID'];
 		$upd['sync'] = 0; // Para que la sincronización de Complianz no lo pise.
 		$cambios[]   = array( 'id' => (int) $f['ID'], 'nombre' => $f['name'], 'cambio' => $upd );
 	}
-	$res = array( 'cookies' => array_map( function ( $c ) { unset( $c['cambio']['sync'] ); return $c; }, $cambios ) );
+	$res = array( 'cookies' => array_map( function ( $c ) use ( $servicios_txt ) { unset( $c['cambio']['sync'] ); if ( isset( $servicios_txt[ $c['id'] ] ) ) { $c['cambio']['servicio'] = $servicios_txt[ $c['id'] ]; unset( $c['cambio']['serviceID'] ); } return $c; }, $cambios ) );
 	if ( $simular ) {
 		return array_merge( $res, array( 'aplicado' => false, 'simulado' => true ) );
 	}
@@ -607,11 +689,15 @@ function pd_seo_op_lssi_cookies( $in ) {
 			'detalle' => count( $cambios ) . ' cookies de la política: ' . mb_substr( implode( ', ', wp_list_pluck( $cambios, 'nombre' ) ), 0, 160 ),
 			'objetos' => array_map( function ( $c ) { return array( 'tipo' => 'cmplz-cookie', 'id' => $c['id'] ); }, $cambios ),
 			'urls'    => array( $url ),
-			'aplicar' => function () use ( $cambios, $t ) {
+			'aplicar' => function () use ( $cambios, $t, $viejos ) {
 				global $wpdb;
 				foreach ( $cambios as $c ) {
 					if ( false === $wpdb->update( $t, $c['cambio'], array( 'ID' => $c['id'] ) ) ) { // phpcs:ignore WordPress.DB
 						return new WP_Error( 'pd_seo_lssi_cookie', 'No se ha podido guardar la cookie «' . $c['nombre'] . '».' );
+					}
+					pd_seo_lssi_vaciar_cookie_cmplz( $c['id'], isset( $c['cambio']['serviceID'] ) ? (int) $c['cambio']['serviceID'] : 0 );
+					if ( ! empty( $viejos[ $c['id'] ] ) ) {
+						wp_cache_delete( 'cmplz_service_cookies_' . (int) $viejos[ $c['id'] ], 'complianz' );
 					}
 				}
 				pd_seo_limpiar_cache( 0 );
@@ -882,8 +968,11 @@ add_action(
 		pd_seo_registrar(
 			'cookies-ver',
 			'Ver las cookies de la política de Complianz',
-			'Lista las cookies que salen en la política de cookies (nombre, servicio, caducidad, función, si es propia) y marca las que están vacías. Solo lectura.',
-			array( 'solo_vacias' => array( 'type' => 'boolean', 'default' => false ) ),
+			'Lista las cookies que salen en la política de cookies (nombre, servicio, finalidad, caducidad, función, si es propia), marca las que están vacías y cuenta las que no tienen servicio (salen como «Misceláneas, pendiente de investigación»). Solo lectura.',
+			array(
+				'solo_vacias' => array( 'type' => 'boolean', 'default' => false ),
+				'idioma'      => array( 'type' => 'string', 'description' => 'Idioma de la lista de cookies (es, ca, en…). Por defecto, el del sitio. «idiomas» en la respuesta dice cuáles hay.' ),
+			),
 			array(),
 			'pd_seo_lssi_cookies_ver',
 			true
@@ -892,7 +981,7 @@ add_action(
 		pd_seo_registrar(
 			'cookies-completar',
 			'Completar u ocultar cookies de la política',
-			'Para cada cookie (por su id de «cookies-ver»): escribe su caducidad y su función, o la oculta de la política (ocultar=true) si no es una cookie que la web instale a los visitantes. Deja de sincronizarla con la base de datos de Complianz para que no se pise.' . $nota,
+			'Para cada cookie (por su id de «cookies-ver»): escribe su caducidad y su función, le asigna servicio y finalidad, o la oculta de la política (ocultar=true) si no es una cookie que la web instale a los visitantes. Deja de sincronizarla con la base de datos de Complianz para que no se pise.' . $nota,
 			array(
 				'cookies'   => array(
 					'type'  => 'array',
@@ -902,6 +991,9 @@ add_action(
 							'id'        => array( 'type' => 'integer' ),
 							'caducidad' => array( 'type' => 'string' ),
 							'funcion'   => array( 'type' => 'string' ),
+							'servicio'  => array( 'type' => 'string', 'description' => 'Nombre del servicio al que pertenece (Complianz, WordPress, WooCommerce…). Si no existe en ese idioma, se crea.' ),
+							'finalidad' => array( 'type' => 'string', 'description' => 'Finalidad tal como la muestra la política: Funcional, Preferencias, Estadísticas, Marketing.' ),
+							'comparte_datos' => array( 'type' => 'boolean', 'description' => 'Solo al crear un servicio: si comparte datos con terceros.' ),
 							'ocultar'   => array( 'type' => 'boolean' ),
 						),
 						'required'   => array( 'id' ),
